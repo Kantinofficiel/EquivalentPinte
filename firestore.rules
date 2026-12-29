@@ -90,7 +90,7 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/lobbies/$(code)/members/$(request.resource.data.m)).data.by == request.auth.uid
           && okName(request.resource.data.name, 40)
           && okName(request.resource.data.icon, 12)
-          && request.resource.data.size in [1, 2]
+          && request.resource.data['size'] in [1, 2]
           && okTime(request.resource.data.at);
         allow update: if signedIn()
           && resource.data.by == request.auth.uid
