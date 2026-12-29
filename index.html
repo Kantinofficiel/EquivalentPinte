@@ -2,9 +2,9 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>EP Tracker, l'Équivalent Pinte</title>
-<meta name="claude:search" content="EP Tracker compte les verres d'une soirée en Équivalent Pinte. On crée une soirée, on partage un code, chacun ajoute ses verres et le groupe suit le classement en direct. Interface sombre et ambrée, pensée pour le téléphone. Aussi : drink tracker, compteur de pintes, drunkomètre.">
+<meta name="claude:search" content="EP Tracker compte les verres d'une soirée en Équivalent Pinte. On crée une soirée, on partage un code, chacun ajoute ses verres, et le groupe suit le fil, le chat, les courbes, le classement et des jeux. Interface sombre et ambrée, pensée pour le téléphone. Aussi : drink tracker, compteur de pintes, drunkomètre.">
 <meta name="theme-color" content="#0b0f19">
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,6 +15,17 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
+<link rel="preload" href="outfit.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<link rel="modulepreload" href="config.js">
+<link rel="modulepreload" href="logic.js">
+<link rel="modulepreload" href="ui.js">
+<link rel="modulepreload" href="catalog.js">
+<link rel="modulepreload" href="chart.js">
+<link rel="modulepreload" href="games.js">
+<link rel="modulepreload" href="vendor-qrcode.js">
+<link rel="modulepreload" href="store-firebase.js">
+<link rel="modulepreload" href="vendor-firebase.js">
 </head>
 <body>
 <div id="app"><p class="boot">🍻 Chargement…</p></div>

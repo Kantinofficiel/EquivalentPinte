@@ -1,8 +1,8 @@
 // Calculs et données fixes, sans affichage.
 
-// 1 EP = 1 pinte de 50 cl à 5 % = 2,5 cl d'alcool pur
-export const PURE_CL_PER_EP = 2.5;
-export const GAUGE_MAX = 14;
+// Une pinte de 50 cl à 10 % vaut 10 EP, donc 1 EP = 0,5 cl d'alcool pur.
+export const PURE_CL_PER_EP = 0.5;
+export const GAUGE_MAX = 70;
 
 export const DRINKS = [
   { name: 'Bière blonde', abv: 5, icon: '🍺', formats: [['Galopin', 12.5], ['Demi', 25], ['Canette', 33], ['Pinte', 50], ['Pichet', 100]] },
@@ -13,8 +13,6 @@ export const DRINKS = [
   { name: 'Shot', abv: 40, icon: '🥃', formats: [['Simple', 3], ['Double', 5]] },
 ];
 
-export const SPIRITS = [['Ricard / anis', 45], ['Vodka', 40], ['Gin', 37.5], ['Whisky', 40], ['Rhum', 40]];
-
 export const RATIOS = [
   { text: '1:4', label: 'Léger', factor: 1 / 5 },
   { text: '1:3', label: 'Moyen', factor: 1 / 4 },
@@ -23,25 +21,25 @@ export const RATIOS = [
 ];
 
 export const TIERS = [
-  { max: 1, emoji: '🌱', title: 'Frais', color: '#34d399' },
-  { max: 2, emoji: '😏', title: 'Pompette', color: '#60a5fa' },
-  { max: 4, emoji: '🥳', title: 'Bien entamé(e)', color: '#fbbf24' },
-  { max: 6, emoji: '🤪', title: 'Complètement cuit(e)', color: '#fb923c' },
-  { max: 8, emoji: '🚨', title: 'Blackout imminent', color: '#f87171' },
-  { max: 10, emoji: '🧘', title: 'Philosophe du trottoir', color: '#c084fc' },
-  { max: 12, emoji: '👽', title: 'En comm. avec les aliens', color: '#a5b4fc' },
-  { max: 14, emoji: '👻', title: 'Légende urbaine / fantôme', color: '#f472b6' },
+  { max: 5, emoji: '🌱', title: 'Frais', color: '#34d399' },
+  { max: 10, emoji: '😏', title: 'Pompette', color: '#60a5fa' },
+  { max: 20, emoji: '🥳', title: 'Bien entamé(e)', color: '#fbbf24' },
+  { max: 30, emoji: '🤪', title: 'Complètement cuit(e)', color: '#fb923c' },
+  { max: 40, emoji: '🚨', title: 'Blackout imminent', color: '#f87171' },
+  { max: 50, emoji: '🧘', title: 'Philosophe du trottoir', color: '#c084fc' },
+  { max: 60, emoji: '👽', title: 'En comm. avec les aliens', color: '#a5b4fc' },
+  { max: 70, emoji: '👻', title: 'Légende urbaine / fantôme', color: '#f472b6' },
   { max: Infinity, emoji: '📞', title: 'A appelé son ex à 4h du mat', color: '#fda4af' },
 ];
 
-export const ep = (vol, abv) => (vol * abv) / 250;
+export const ep = (vol, abv) => (vol * abv) / 50;
 export const sumEp = drinks => drinks.reduce((s, d) => s + ep(d.vol, d.abv), 0);
 export const tierOf = v => TIERS.find(t => v <= t.max + 1e-9);
 
 const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
 const nf1 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export const fmt = n => nf.format(n);
-export const fmt1 = n => nf1.format(n);
+export const fmt1 = n => nf1.format(Math.round(n * 1000) / 1000);
 
 // Accepte la virgule française. Renvoie NaN si ce n'est pas un nombre.
 export const num = s => {
@@ -77,3 +75,51 @@ export function when(at, now = Date.now()) {
   const t = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   return now - at < 20 * 3600e3 ? t : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + t;
 }
+
+// ---------- alcoolémie estimée ----------
+
+// Formule de Widmark : grammes d'alcool / (coefficient × poids). k = coefficient × poids, en kg.
+export const LEVELS = [
+  { lvl: 1, emoji: '🐣', title: 'Petit joueur', burn: 0.10 },
+  { lvl: 2, emoji: '🙂', title: 'Occasionnel', burn: 0.12 },
+  { lvl: 3, emoji: '🍻', title: 'Bon vivant', burn: 0.135 },
+  { lvl: 4, emoji: '🏆', title: 'Alcoolo assumé', burn: 0.15 },
+];
+export const SEXES = { h: 'Homme', f: 'Femme', x: 'Autre' };
+
+// Profil → paramètres du calcul. Ce qui manque prend une valeur moyenne.
+export function bodyOf({ sex, age, kg, lvl } = {}) {
+  const w = kg || 70;
+  const r = sex === 'h' ? 0.7 : sex === 'f' ? 0.6 : 0.65;
+  // L'eau du corps baisse avec l'âge chez l'homme (équation de Watson, taille moyenne de 1,75 m) ; pas d'effet net chez la femme.
+  const water = a => 2.447 - 0.09516 * a + 0.1074 * 175 + 0.3362 * w;
+  const old = age && sex !== 'f' ? water(age) / water(30) : 1;
+  return { k: r * w * (sex === 'h' ? old : (1 + old) / 2), burn: (LEVELS.find(x => x.lvl === lvl) || LEVELS[1]).burn };
+}
+const ABSORB_H = 0.75;         // montée sur 45 min, entre à jeun (30) et après un repas (60)
+export const STEP = 5 * 60e3;
+export const grams = d => d.vol * 10 * (d.abv / 100) * 0.8;
+
+// Points [temps, g/L] toutes les 5 min entre from et to.
+export function bacCurve(drinks, { k, burn }, from, to) {
+  const dt = STEP / 3600e3;
+  const list = drinks.map(d => ({ at: d.at, rate: grams(d) / ABSORB_H })).filter(d => d.rate > 0);
+  const t0 = Math.min(from, ...list.map(d => d.at));
+  let c = 0, before = 0;
+  const out = [];
+  for (let t = t0; ; t += STEP) {
+    // Le dernier point tombe entre deux pas : on interpole.
+    if (t >= to) { out.push([to, t === to ? c : before + (c - before) * (to - (t - STEP)) / STEP]); return out; }
+    if (t >= from) out.push([t, c]);
+    before = c;
+    let g = 0;
+    for (const d of list) {
+      const a = Math.max(t, d.at), b = Math.min(t + STEP, d.at + ABSORB_H * 3600e3);
+      if (b > a) g += d.rate * (b - a) / 3600e3;
+    }
+    c = Math.max(0, c + g / k - burn * dt);
+  }
+}
+
+// Sans accents ni majuscules, pour la recherche.
+export const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/œ/g, 'oe').replace(/[^a-z0-9.]+/g, ' ').trim();

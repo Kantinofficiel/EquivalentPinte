@@ -5,8 +5,28 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function lobbyPath(code) { return /databases/$(database)/documents/lobbies/$(code); }
     function isOwner(code) { return get(lobbyPath(code)).data.owner == request.auth.uid; }
+    function isMember(code) { return exists(/databases/$(database)/documents/lobbies/$(code)/members/$(request.auth.uid)); }
     function okName(s, max) { return s is string && s.size() > 0 && s.size() <= max; }
     function okTime(t) { return t is timestamp && t <= request.time + duration.value(10, 'm'); }
+    function okLobby(d) {
+      return d.keys().hasOnly(['name', 'owner', 'at', 'start', 'place', 'lat', 'lng', 'emoji', 'logo'])
+        && okName(d.name, 40)
+        && (!('start' in d) || d.start is timestamp)
+        && (!('place' in d) || okName(d.place, 100))
+        && (!('lat' in d) || (d.lat is number && d.lat >= -90 && d.lat <= 90))
+        && (!('lng' in d) || (d.lng is number && d.lng >= -180 && d.lng <= 180))
+        && (!('emoji' in d) || okName(d.emoji, 12))
+        && (!('logo' in d) || (d.logo is bytes && d.logo.size() <= 60000));
+    }
+    function okMember(d) {
+      return d.keys().hasOnly(['name', 'by', 'at', 'sex', 'age', 'kg', 'lvl', 'pic'])
+        && okName(d.name, 20)
+        && (!('sex' in d) || d.sex in ['h', 'f', 'x'])
+        && (!('age' in d) || (d.age is int && d.age >= 18 && d.age <= 120))
+        && (!('kg' in d) || (d.kg is number && d.kg >= 35 && d.kg <= 250))
+        && (!('lvl' in d) || (d.lvl is int && d.lvl >= 1 && d.lvl <= 4))
+        && (!('pic' in d) || (d.pic is bytes && d.pic.size() <= 40000));
+    }
 
     match /lobbies/{code} {
       // Ouvrir une soirée demande son code ; la liste des soirées n'est jamais lisible.
@@ -14,25 +34,26 @@ service cloud.firestore {
       allow list: if false;
       allow create: if signedIn()
         && code.matches('^[A-Z0-9]{6}$')
-        && request.resource.data.keys().hasOnly(['name', 'owner', 'at'])
         && request.resource.data.owner == request.auth.uid
-        && okName(request.resource.data.name, 40)
-        && okTime(request.resource.data.at);
-      allow update: if false;
+        && okTime(request.resource.data.at)
+        && okLobby(request.resource.data);
+      allow update: if signedIn()
+        && resource.data.owner == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner', 'at'])
+        && okLobby(request.resource.data);
       allow delete: if signedIn() && resource.data.owner == request.auth.uid;
 
       match /members/{id} {
         allow read: if signedIn();
         allow create: if signedIn()
           && exists(lobbyPath(code))
-          && request.resource.data.keys().hasOnly(['name', 'by', 'at'])
           && request.resource.data.by == request.auth.uid
-          && okName(request.resource.data.name, 20)
-          && okTime(request.resource.data.at);
+          && okTime(request.resource.data.at)
+          && okMember(request.resource.data);
         allow update: if signedIn()
           && resource.data.by == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
-          && okName(request.resource.data.name, 20);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sex', 'age', 'kg', 'lvl', 'pic'])
+          && okMember(request.resource.data);
         allow delete: if signedIn()
           && (resource.data.by == request.auth.uid || isOwner(code));
       }
@@ -50,6 +71,42 @@ service cloud.firestore {
           && request.resource.data.vol > 0 && request.resource.data.vol <= 500
           && request.resource.data.abv is number
           && request.resource.data.abv >= 0 && request.resource.data.abv <= 100
+          && okTime(request.resource.data.at);
+        // Seule l'heure d'un verre peut être corrigée.
+        allow update: if signedIn()
+          && resource.data.by == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['at'])
+          && okTime(request.resource.data.at);
+        allow delete: if signedIn()
+          && (resource.data.by == request.auth.uid || isOwner(code));
+      }
+
+      // Discussion, et commentaires d'un verre quand « on » contient son identifiant.
+      match /messages/{id} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && isMember(code)
+          && request.resource.data.keys().hasOnly(['by', 'text', 'on', 'photo', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.text is string && request.resource.data.text.size() <= 1000
+          && request.resource.data.photo is bool
+          && (request.resource.data.photo || request.resource.data.text.size() > 0)
+          && (!('on' in request.resource.data) || okName(request.resource.data.on, 40))
+          && okTime(request.resource.data.at);
+        allow update: if false;
+        allow delete: if signedIn()
+          && (resource.data.by == request.auth.uid || isOwner(code));
+      }
+
+      // Une photo porte le même identifiant que son message.
+      match /photos/{id} {
+        allow get: if signedIn();
+        allow create: if signedIn()
+          && isMember(code)
+          && request.resource.data.keys().hasOnly(['by', 'data', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.data is bytes
+          && request.resource.data.data.size() <= 500000
           && okTime(request.resource.data.at);
         allow update: if false;
         allow delete: if signedIn()

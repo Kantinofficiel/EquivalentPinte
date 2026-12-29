@@ -1,8 +1,9 @@
 # EP Tracker, l'Équivalent Pinte
 
-1 EP = une pinte de 50 cl à 5 % (2,5 cl d'alcool pur). On crée une soirée, on partage le code, chacun ajoute ses verres.
+Une pinte de 50 cl à 10 % vaut 10 EP (EP = cl × degré ÷ 50). On crée une soirée, on partage le code, chacun ajoute ses verres.
 
-- `app.js` : écrans. `logic.js` : boissons, paliers, calculs. `style.css` : apparence.
+- `app.js` : écrans. `ui.js` : petits outils d'affichage. `style.css` : apparence.
+- `logic.js` : paliers et calculs. `catalog.js` : liste des alcools. `chart.js` : courbes. `games.js` : jeux.
 - `store-local.js` : mode solo. `store-firebase.js` : mode partagé.
 - `config.js` : réglages Firebase. Avec `null`, l'appli reste en mode solo.
 - `firestore.rules` : règles d'accès, à coller dans Firebase (Firestore > Rules).

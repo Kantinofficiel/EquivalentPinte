@@ -1,6 +1,6 @@
 // Réseau d'abord (2,5 s max), sinon la copie gardée : l'appli s'ouvre même sans réseau.
-const CACHE = 'ep-v2';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'logic.js', 'store-local.js',
+const CACHE = 'ep-v3';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'logic.js', 'catalog.js', 'ui.js', 'chart.js', 'games.js', 'store-local.js',
   'store-firebase.js', 'vendor-firebase.js', 'vendor-qrcode.js', 'outfit.woff2', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', e => {

@@ -3,21 +3,23 @@ import { newCode, newId } from './logic.js';
 
 const KEY = 'ep2_local';
 let mem = {};
-const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return mem; } };
+const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || mem; } catch { return mem; } };
 const subs = new Set();
 const write = db => {
   mem = db;
-  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {}
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { if (e.name === 'QuotaExceededError') throw new Error('full'); }
   subs.forEach(f => f());
 };
 addEventListener('storage', e => { if (e.key === KEY) subs.forEach(f => f()); });
 
 const edit = (code, fn) => {
-  const db = read();
+  const db = structuredClone(read());
   if (!db[code]) throw new Error('not-found');
   fn(db[code]);
   write(db);
 };
+const list = o => Object.entries(o || {}).map(([id, x]) => ({ id, ...x }));
+const tidy = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null));
 
 export async function open() {
   let uid = 'solo';
@@ -25,27 +27,24 @@ export async function open() {
   return {
     live: false,
     uid,
-    async createLobby(name, pseudo) {
-      const code = newCode(), db = read(), now = Date.now();
+    async createLobby(info, pseudo) {
+      const code = newCode(), db = structuredClone(read()), now = Date.now();
       db[code] = {
-        lobby: { name, owner: uid, at: now },
+        lobby: { ...tidy(info), owner: uid, at: now },
         members: { [uid]: { name: pseudo, by: uid, at: now } },
-        drinks: {},
+        drinks: {}, messages: {}, photos: {},
       };
       write(db);
       return code;
     },
+    updateLobby(code, info) { edit(code, l => { l.lobby = tidy({ ...l.lobby, ...info }); }); },
     async joinLobby(code, pseudo) {
       edit(code, l => { l.members[uid] ??= { name: pseudo, by: uid, at: Date.now() }; });
     },
     watch(code, cb) {
       const f = () => {
         const l = read()[code];
-        cb(l ? {
-          lobby: l.lobby,
-          members: Object.entries(l.members).map(([id, m]) => ({ id, ...m })),
-          drinks: Object.entries(l.drinks).map(([id, d]) => ({ id, ...d })),
-        } : { gone: true });
+        cb(l ? { lobby: l.lobby, members: list(l.members), drinks: list(l.drinks), messages: list(l.messages) } : { gone: true });
       };
       subs.add(f);
       f();
@@ -56,19 +55,31 @@ export async function open() {
       edit(code, l => { l.members[id] = { name, by: uid, at: Date.now() }; });
       return id;
     },
-    rename(code, id, name) { edit(code, l => { l.members[id].name = name; }); },
+    setMember(code, id, change) { edit(code, l => { l.members[id] = tidy({ ...l.members[id], ...change }); }); },
     removeMember(code, id) {
       edit(code, l => {
         delete l.members[id];
         for (const [k, d] of Object.entries(l.drinks)) if (d.m === id) delete l.drinks[k];
+        for (const [k, m] of Object.entries(l.messages || {})) if (m.by === id) { delete l.messages[k]; delete l.photos[k]; }
       });
     },
-    addDrink(code, m, d) {
-      const id = newId();
-      edit(code, l => { l.drinks[id] = { m, by: uid, ...d, at: Date.now() }; });
+    // back : { id, at } pour remettre un verre supprimé à sa place.
+    addDrink(code, m, d, back) {
+      const id = back?.id || newId();
+      edit(code, l => { l.drinks[id] = { m, by: uid, name: d.name, vol: d.vol, abv: d.abv, at: back?.at || Date.now() }; });
       return id;
     },
+    setDrink(code, id, change) { edit(code, l => { Object.assign(l.drinks[id], change); }); },
     deleteDrink(code, id) { edit(code, l => { delete l.drinks[id]; }); },
-    async deleteLobby(code) { const db = read(); delete db[code]; write(db); },
+    async addMessage(code, { text, on, photo }) {
+      const id = newId();
+      edit(code, l => {
+        (l.messages ??= {})[id] = tidy({ by: uid, text, on, photo: !!photo, at: Date.now() });
+        if (photo) (l.photos ??= {})[id] = photo;
+      });
+    },
+    deleteMessage(code, id) { edit(code, l => { delete l.messages[id]; delete l.photos?.[id]; }); },
+    async photo(code, id) { return read()[code]?.photos?.[id] || null; },
+    async deleteLobby(code) { const db = structuredClone(read()); delete db[code]; write(db); },
   };
 }
