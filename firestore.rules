@@ -1,0 +1,60 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function lobbyPath(code) { return /databases/$(database)/documents/lobbies/$(code); }
+    function isOwner(code) { return get(lobbyPath(code)).data.owner == request.auth.uid; }
+    function okName(s, max) { return s is string && s.size() > 0 && s.size() <= max; }
+    function okTime(t) { return t is timestamp && t <= request.time + duration.value(10, 'm'); }
+
+    match /lobbies/{code} {
+      // Ouvrir une soirée demande son code ; la liste des soirées n'est jamais lisible.
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && code.matches('^[A-Z0-9]{6}$')
+        && request.resource.data.keys().hasOnly(['name', 'owner', 'at'])
+        && request.resource.data.owner == request.auth.uid
+        && okName(request.resource.data.name, 40)
+        && okTime(request.resource.data.at);
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+
+      match /members/{id} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && exists(lobbyPath(code))
+          && request.resource.data.keys().hasOnly(['name', 'by', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && okName(request.resource.data.name, 20)
+          && okTime(request.resource.data.at);
+        allow update: if signedIn()
+          && resource.data.by == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+          && okName(request.resource.data.name, 20);
+        allow delete: if signedIn()
+          && (resource.data.by == request.auth.uid || isOwner(code));
+      }
+
+      match /drinks/{id} {
+        allow read: if signedIn();
+        // On n'ajoute un verre qu'à soi, ou à un invité qu'on a ajouté soi-même.
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['m', 'by', 'name', 'vol', 'abv', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.m is string
+          && get(/databases/$(database)/documents/lobbies/$(code)/members/$(request.resource.data.m)).data.by == request.auth.uid
+          && okName(request.resource.data.name, 60)
+          && request.resource.data.vol is number
+          && request.resource.data.vol > 0 && request.resource.data.vol <= 500
+          && request.resource.data.abv is number
+          && request.resource.data.abv >= 0 && request.resource.data.abv <= 100
+          && okTime(request.resource.data.at);
+        allow update: if false;
+        allow delete: if signedIn()
+          && (resource.data.by == request.auth.uid || isOwner(code));
+      }
+    }
+  }
+}
