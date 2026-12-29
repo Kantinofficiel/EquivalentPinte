@@ -1,11 +1,11 @@
 import { firebaseConfig } from './config.js';
 import {
   DRINKS, RATIOS, TIERS, GAUGE_MAX, PURE_CL_PER_EP,
-  ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES, FOODS,
+  ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES, FOODS, sipTime, newId,
 } from './logic.js';
 import { CATS, CATALOG, search } from './catalog.js';
 import { $, h, fill, icon, avatar, toast, sheet, ask, shrink, pickPhoto } from './ui.js';
-import { curves, bacNow } from './chart.js';
+import { curves, bacNow, g2 } from './chart.js';
 import { gamesPane } from './games.js';
 import qrcode from './vendor-qrcode.js';
 
@@ -64,6 +64,9 @@ const explain = e => {
 const onError = e => { console.error(e); toast(explain(e)); };
 
 // ---------- état ----------
+
+// Un pipi est rangé avec les repas, reconnu à son icône : la base n'a pas besoin de nouvelles règles.
+const PEE = '🚽';
 
 let store;
 let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, thread = null, chatView = 'all';
@@ -253,7 +256,7 @@ function enter(c) {
       return;
     }
     const first = !data;
-    data = { ...d, messages: [...d.messages].sort((a, b) => a.at - b.at) };
+    data = { ...d, foods: d.foods.filter(f => f.icon !== PEE), pees: d.foods.filter(f => f.icon === PEE), messages: [...d.messages].sort((a, b) => a.at - b.at) };
     if (!mine().some(m => m.id === active)) active = mine()[0]?.id ?? null;
     if (first || !$('lobby')) shell();
     remember();
@@ -345,7 +348,8 @@ function refresh() {
 // ---------- boire ----------
 
 function drawDrink() {
-  if (same($('pane-drink'), data.members, data.drinks, data.foods, active)) return;
+  if (same($('pane-drink'), data.members, data.drinks, data.foods, data.pees, active)) return;
+  fill($('pee-n'), peesOf(active));
   const me = mine();
   if (!me.length) {
     fill($('people'), h('p', { class: 'note grow' }, 'Tu ne fais plus partie de cette soirée.'),
@@ -379,7 +383,7 @@ function drawDrink() {
   const again = own.filter((d, i) => own.findIndex(x => x.name === d.name && x.vol === d.vol && x.abv === d.abv) === i).slice(0, 4);
   $('again').hidden = !again.length;
   fill($('again'), h('span', { class: 'muted' }, 'Refaire'), again.map(d => h('button', { class: 'chip', onclick: () => drink(d) }, d.name)));
-  const log = journal(active);
+  const log = [...journal(active), ...data.pees.filter(p => p.m === active)].sort((a, b) => b.at - a.at);
   fill($('mylog'), h('section', {},
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, active ? 'Journal de ' + nameOf(active) : 'Journal'),
       own.length > 0 && h('span', { class: 'muted' }, own.length + (own.length > 1 ? ' verres' : ' verre'))),
@@ -390,6 +394,7 @@ function drawDrink() {
 // Verres et repas mélangés, du plus récent au plus ancien. Un repas a une taille, un verre a un volume.
 const both = () => [...data.drinks, ...data.foods].sort((a, b) => b.at - a.at);
 const journal = id => both().filter(x => x.m === id);
+const peesOf = id => data.pees.filter(p => p.m === id).length;
 const isFood = x => x.size != null;
 const SIZE = { 1: 'Grignotage', 2: 'Repas' };
 
@@ -403,12 +408,12 @@ function removeDrink(d) {
 function removeFood(f) {
   const c = code;
   store.deleteFood(c, f.id);
-  toast('Repas supprimé.', f.by === store.uid && { label: 'Annuler', run: () => store.addFood(c, f.m, f, f) });
+  toast(f.icon === PEE ? 'Pipi supprimé.' : 'Repas supprimé.', f.by === store.uid && { label: 'Annuler', run: () => store.addFood(c, f.m, f, f) });
 }
 const remove = x => isFood(x) ? removeFood(x) : removeDrink(x);
 const row = (d, del) => h('li', { class: 'item' },
   del && d.by === store.uid ? h('button', { class: 'time', 'aria-label': `Changer l’heure, ${when(d.at)}`, onclick: () => timeSheet(d) }, when(d.at)) : h('time', {}, when(d.at)),
-  h('span', { class: 'grow' }, h('b', {}, d.name), h('small', {}, isFood(d) ? SIZE[d.size] : spec(d))),
+  h('span', { class: 'grow' }, h('b', {}, d.name), d.icon !== PEE && h('small', {}, isFood(d) ? SIZE[d.size] : spec(d))),
   isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
   del && canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')));
 
@@ -417,7 +422,7 @@ function timeSheet(d) {
   const c = code;
   const set = at => { isFood(d) ? store.setFood(c, d.id, { at }) : store.setDrink(c, d.id, { at }); s.close(); toast('Heure corrigée : ' + when(at) + '.'); };
   const t = h('input', { id: 'at', type: 'time', value: new Date(d.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) });
-  const s = sheet('À quelle heure\u00a0?', h('p', { class: 'muted' }, d.name),
+  const s = sheet('À quelle heure\u00a0?', h('p', { class: 'muted' }, isFood(d) ? d.name : d.name + ' : l’heure où tu l’as commencé.'),
     h('div', { class: 'grid' }, [[15, '15 min plus tôt'], [30, '30 min plus tôt'], [60, '1 h plus tôt'], [120, '2 h plus tôt']].map(([m, l]) =>
       h('button', { class: 'btn ghost', onclick: () => set(d.at - m * 60e3) }, l))),
     h('form', { onsubmit: e => {
@@ -433,11 +438,13 @@ function timeSheet(d) {
     } }, h('label', { for: 'at' }, 'Heure exacte'), h('div', { class: 'row' }, t, h('button', { class: 'btn auto' }, 'Valider'))));
 }
 
-function drink(d) {
+// ago : part du verre déjà bue (0 = je commence, 0.5 = en cours, 1 = fini à l'instant).
+function drink(d, ago = 0) {
   if (!active) { toast('Rejoins d’abord la soirée.'); return false; }
   if (!validDrink(d)) { toast('Vérifie le volume et le degré.'); return false; }
   const c = code, name = nameOf(active);
-  const id = store.addDrink(c, active, { name: d.name, vol: d.vol, abv: d.abv });
+  const id = store.addDrink(c, active, { name: d.name, vol: d.vol, abv: d.abv },
+    ago ? { id: newId(), at: Date.now() - ago * sipTime(d) * 3600e3 } : undefined);
   navigator.vibrate?.(50);
   toast(`${name} : +${fmt(ep(d.vol, d.abv))}\u00a0EP`, { label: 'Annuler', run: () => store.deleteDrink(c, id) });
   return true;
@@ -449,6 +456,7 @@ function eat(name, icon, size) {
   const c = code, id = store.addFood(c, active, { name, icon, size });
   toast(`${nameOf(active)} : ${name} ${icon}`, { label: 'Annuler', run: () => store.deleteFood(c, id) });
 }
+const pee = () => eat('Pipi', PEE, 1);
 function foodSheet() {
   let size = 2;
   const name = h('input', { id: 'food', maxlength: 40, autocomplete: 'off', placeholder: 'ex : tacos trois viandes' });
@@ -473,10 +481,7 @@ const vols = (list, abv, run) => h('ul', { class: 'list' }, list.map(([f, vol]) 
     h('span', { class: 'val' }, h('b', {}, fmt(ep(vol, abv))), '\u00a0EP')))));
 
 const drinkGrid = () => h('div', { class: 'grid' }, DRINKS.map(k =>
-  h('button', { class: 'tile', onclick: () => {
-    const d = sheet(k.icon + ' ' + k.name, h('p', { class: 'muted' }, fmt(k.abv) + '\u00a0% · choisis le format'),
-      vols(k.formats, k.abv, (f, vol) => { d.close(); drink({ name: `${k.name} (${f})`, vol, abv: k.abv }); }));
-  } },
+  h('button', { class: 'tile', onclick: () => pickDrink({ ...k, vols: k.formats }) },
     h('span', { class: 'emo', 'aria-hidden': 'true' }, k.icon),
     h('b', {}, k.name), h('small', {}, fmt(k.abv) + '\u00a0%'))));
 
@@ -492,7 +497,10 @@ function drinkPane() {
   const q = h('input', { id: 'q', type: 'search', autocomplete: 'off', enterkeyhint: 'search', placeholder: `Chercher parmi ${CATALOG.length} boissons`, 'aria-label': 'Chercher une boisson' });
   const out = h('div', { id: 'found' }), cats = h('div', { class: 'people cats' }), seg = h('div', { class: 'seg' });
   const quick = h('div', {}, h('div', { id: 'again', class: 'people', hidden: true }), drinkGrid(),
-    h('button', { class: 'item eat', onclick: foodSheet }, h('span', { class: 'emo', 'aria-hidden': 'true' }, '🍽️'), h('span', { class: 'grow' }, h('b', {}, 'J’ai mangé'), h('small', {}, 'Compte dans ta courbe')), icon('plus'))), mix = h('div', { hidden: true }, h('div', { id: 'recipes' }), mixForms());
+    h('div', { class: 'grid' },
+      h('button', { class: 'item eat', onclick: foodSheet }, h('span', { class: 'emo', 'aria-hidden': 'true' }, '🍽️'), h('b', { class: 'grow' }, 'J’ai mangé')),
+      h('button', { class: 'item eat', id: 'pee', onclick: pee }, h('span', { class: 'emo', 'aria-hidden': 'true' }, PEE), h('b', { class: 'grow' }, 'Pipi'), h('span', { class: 'val' }, h('b', { id: 'pee-n' }, '0')))));
+  const mix = h('div', { hidden: true }, h('div', { id: 'recipes' }), mixForms());
 
   const draw = () => {
     const on = q.value.trim() || cat;
@@ -519,22 +527,31 @@ function drinkPane() {
 function pickDrink(k) {
   const abv = h('input', { id: 'p-abv', inputmode: 'decimal', autocomplete: 'off', value: k.abv == null ? '' : fmt(k.abv), placeholder: 'ex : 12' });
   const vol = h('input', { id: 'p-vol', inputmode: 'decimal', autocomplete: 'off', placeholder: 'ex : 33' });
-  const list = h('div', {});
+  const list = h('div', {}), state = h('div', { class: 'seg' });
+  let ago = 0;
+  const drawState = () => fill(state, [['Je commence', 0], ['En cours', 0.5], ['Déjà bu', 1]].map(([t, v]) =>
+    h('button', { type: 'button', 'aria-pressed': String(ago === v), onclick: () => { ago = v; drawState(); } }, t)));
+  drawState();
   const go = (f, v) => {
     const a = num(abv.value);
     if (!(a >= 0 && a <= 100)) { toast('Indique le degré.'); abv.focus(); return; }
     const x = { name: clean(f ? `${k.name} (${f})` : k.name, 60), vol: v, abv: a };
-    if (!drink(x)) return;
+    if (!drink(x, ago)) return;
     // Ce qui sort du catalogue est gardé dans les recettes pour la prochaine fois.
     if (k.abv !== a || !f) { addRecipe(x); savePrefs(); recipes(); }
     d.close();
   };
   const draw = () => fill(list, vols(k.vols, num(abv.value) || 0, go));
   abv.addEventListener('input', draw);
+  const step = (by, sign, label) => h('button', { type: 'button', class: 'btn ghost step', 'aria-label': label, onclick: () => {
+    abv.value = fmt(Math.min(100, Math.max(0, (num(abv.value) || 0) + by)));
+    draw();
+  } }, sign);
   draw();
   const d = sheet(k.icon + ' ' + k.name,
-    h('div', { class: 'f' }, h('label', { for: 'p-abv' }, 'Degré (%), à corriger si besoin'), abv),
-    list,
+    h('div', { class: 'f' }, h('label', { for: 'p-abv' }, 'Degré (%), à corriger si besoin'),
+      h('div', { class: 'row' }, step(-0.5, '−', 'Baisser le degré'), abv, step(0.5, '+', 'Augmenter le degré'))),
+    state, list,
     h('form', { onsubmit: e => { e.preventDefault(); go(null, num(vol.value)); } },
       h('label', { for: 'p-vol' }, 'Autre volume (cl)'), h('div', { class: 'row' }, vol, h('button', { class: 'btn auto' }, 'Ajouter'))));
   if (k.abv == null) abv.focus();
@@ -804,20 +821,56 @@ function profileSheet({ m, first, then } = {}) {
 
 // ---------- classement ----------
 
+// Chaque classement : une valeur par personne, son affichage. low : le plus petit gagne.
+const cl = x => fmt1(x / 100) + '\u00a0L';
+const count = (one, many) => n => `${n}\u00a0${n > 1 ? many : one}`;
+const RANKS = [
+  { id: 'ep', icon: '🏆', name: 'EP', of: p => p.ep, show: n => fmt1(n) + '\u00a0EP' },
+  { id: 'pee', icon: '🚽', name: 'Pipis', of: p => p.pees, show: count('pipi', 'pipis') },
+  { id: 'bac', icon: '📈', name: 'Alcoolémie', of: p => p.bac, show: n => g2(n) + '\u00a0g/L' },
+  { id: 'glass', icon: '🍺', name: 'Verres', of: p => p.drinks.length, show: count('verre', 'verres') },
+  { id: 'litre', icon: '🌊', name: 'Litres bus', of: p => p.vol, show: cl },
+  { id: 'mix', icon: '🎨', name: 'Variété', of: p => new Set(p.drinks.map(d => d.name.replace(/ \([^)]*\)$/, ''))).size, show: count('boisson', 'boissons') },
+  { id: 'strong', icon: '🌶️', name: 'Le plus corsé', of: p => Math.max(0, ...p.drinks.map(d => d.abv)), show: n => fmt(n) + '\u00a0%' },
+  { id: 'steel', icon: '🐪', name: 'Vessie d’acier', of: p => (p.vol ? p.vol / (p.pees + 1) : 0), show: n => cl(n) + ' par pause' },
+  { id: 'food', icon: '🍕', name: 'Gourmands', of: p => p.foods, show: count('repas', 'repas') },
+  { id: 'talk', icon: '💬', name: 'Bavards', of: p => p.msgs.length, show: count('message', 'messages') },
+  { id: 'pics', icon: '📸', name: 'Paparazzi', of: p => p.msgs.filter(m => m.photo).length, show: count('photo', 'photos') },
+  { id: 'wise', icon: '😇', name: 'Les sages', of: p => p.ep, show: n => fmt1(n) + '\u00a0EP', low: true },
+];
+let rankBy = 'ep';
+
 function drawRank() {
-  if (same($('pane-rank'), data.members, data.drinks)) return;
-  const medals = ['🥇', '🥈', '🥉'];
+  if (same($('pane-rank'), rankBy, data.members, data.drinks, data.pees, data.foods, data.messages, Math.floor(Date.now() / 60e3))) return;
+  const people = ranking(data.members, data.drinks).map(m => {
+    const foods = data.foods.filter(f => f.m === m.id);
+    return { ...m, foods: foods.length, pees: peesOf(m.id), vol: m.drinks.reduce((s, d) => s + d.vol, 0), msgs: data.messages.filter(x => x.by === m.id), bac: bacNow(m, m.drinks, foods) };
+  });
+  const sorted = r => people.map(p => ({ p, n: r.of(p) })).sort((a, b) => (r.low ? a.n - b.n : b.n - a.n) || a.p.name.localeCompare(b.p.name, 'fr'));
+  const r = RANKS.find(x => x.id === rankBy), rows = sorted(r), medals = ['🥇', '🥈', '🥉'];
+  // Ex æquo : même place, même médaille.
+  const place = n => rows.findIndex(x => x.n === n);
+  const none = rows => !rows.some(x => x.n > 0);
+
   fill($('pane-rank'),
     h('section', {},
-      h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Classement'),
-        h('span', { class: 'muted' }, 'Total : ' + fmt1(sumEp(data.drinks)) + '\u00a0EP')),
-      h('ol', { class: 'list' }, ranking(data.members, data.drinks).map((m, i) => {
-        const t = tierOf(m.ep);
-        return h('li', {}, h('button', { class: 'item' + (m.id === store.uid ? ' me' : ''), onclick: () => memberSheet(m.id) },
-          h('span', { class: 'medal' }, medals[i] || i + 1), avatar(m),
-          h('span', { class: 'grow' }, h('b', {}, m.name, m.id === store.uid && h('em', {}, 'toi')),
-            h('small', {}, t.emoji + ' ' + t.title)),
-          h('span', { class: 'val' }, h('b', {}, fmt1(m.ep)), '\u00a0EP')));
+      h('div', { class: 'sec-row' }, h('h2', { class: 'sec', id: 'rank-title' }, `${r.icon} ${r.name}`),
+        r.id === 'ep' && h('span', { class: 'muted' }, 'Total : ' + fmt1(sumEp(data.drinks)) + '\u00a0EP'),
+        r.id === 'pee' && h('span', { class: 'muted' }, 'Total : ' + data.pees.length)),
+      h('ol', { class: 'list', id: 'rank-list' }, rows.map(({ p, n }) => {
+        const t = tierOf(p.ep), i = place(n), win = r.low ? !none(rows) : n > 0;
+        return h('li', {}, h('button', { class: 'item' + (p.id === store.uid ? ' me' : ''), onclick: () => memberSheet(p.id) },
+          h('span', { class: 'medal' }, (win && medals[i]) || i + 1), avatar(p),
+          h('span', { class: 'grow' }, h('b', {}, p.name, p.id === store.uid && h('em', {}, 'toi')),
+            (r.id === 'ep' || r.id === 'wise') && h('small', {}, t.emoji + ' ' + t.title)),
+          h('span', { class: 'val' }, h('b', {}, r.show(n)))));
+      }))),
+    h('section', {}, h('h2', { class: 'sec' }, 'Palmarès'),
+      h('div', { class: 'grid titles' }, RANKS.map(x => {
+        const top = sorted(x), best = top[0], ties = top.filter(y => y.n === best?.n).length;
+        return h('button', { class: 'tile', 'aria-pressed': String(x.id === rankBy), onclick: () => { rankBy = x.id; drawRank(); scrollTo({ top: 0, behavior: 'smooth' }); } },
+          h('span', { class: 'emo', 'aria-hidden': 'true' }, x.icon), h('b', {}, x.name),
+          h('small', {}, none(top) ? 'Personne' : ties > 1 ? `${ties} ex æquo` : best.p.name));
       }))));
 }
 
@@ -845,7 +898,8 @@ function memberSheet(id) {
     h('div', { class: 'stats' },
       h('p', {}, h('b', {}, fmt1(totalOf(id))), h('small', {}, 'EP')),
       h('p', {}, h('b', {}, bacNow(m, rows, data.foods.filter(f => f.m === id)).toFixed(2).replace('.', ',')), h('small', {}, 'g/L estimés')),
-      h('p', {}, h('b', {}, rows.length), h('small', {}, rows.length > 1 ? 'verres' : 'verre'))),
+      h('p', {}, h('b', {}, rows.length), h('small', {}, rows.length > 1 ? 'verres' : 'verre')),
+      h('p', {}, h('b', {}, peesOf(id)), h('small', {}, peesOf(id) > 1 ? 'pipis' : 'pipi'))),
     h('p', { class: 'center' }, t.emoji + ' ' + t.title),
     m.by === store.uid && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet({ m }); } }, 'Modifier le profil'),
     journal(id).length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant.') :

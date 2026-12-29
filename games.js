@@ -1,5 +1,5 @@
 // Jeux de soirée : tout se passe sur ce téléphone, on se le passe.
-import { h, fill, sheet, toast } from './ui.js';
+import { h, fill, svg, sheet, toast } from './ui.js';
 
 const rnd = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 const pick = a => a[rnd(a.length)];
@@ -64,6 +64,27 @@ const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'V', 'D', 'R', 'A']
 const CARDS = RANKS.flatMap(r => ['♠', '♥', '♦', '♣'].map(s => ({ r, s })));
 const cardEl = c => h('div', { class: 'playcard' + (c && '♥♦'.includes(c.s) ? ' red' : '') }, c ? [h('b', {}, c.r), h('span', {}, c.s)] : '🍺');
 
+const MIMES = ['un surfeur', 'quelqu’un qui rate son bus', 'un barman débordé', 'un chat qui a peur', 'Dracula', 'un arbitre de foot', 'un bébé qui apprend à marcher', 'un chef étoilé', 'un astronaute',
+  'une statue qui s’ennuie', 'un touriste perdu', 'un DJ', 'un pingouin', 'quelqu’un au réveil', 'un prof de yoga', 'un plongeur', 'une star sur le tapis rouge', 'un moustique', 'un déménageur', 'un golfeur furieux'];
+const CHANTE = ['amour', 'soleil', 'nuit', 'danser', 'cœur', 'Paris', 'été', 'pluie', 'mer', 'ami', 'temps', 'yeux', 'rêve', 'fête', 'route', 'bleu', 'partir', 'feu', 'demain', 'vie'];
+const TROIS = ['bières', 'pays d’Asie', 'choses froides', 'acteurs français', 'raisons de pleurer', 'fromages', 'mots en « ette »', 'sports avec une balle', 'rappeurs', 'choses qui collent', 'villes en B',
+  'animaux à rayures', 'séries', 'cocktails', 'objets rouges', 'métiers dangereux', 'desserts', 'chanteuses', 'choses qu’on perd', 'marques de chaussures'];
+const VF = [['Le champagne est un vin.', true, 'Un vin effervescent, tout simplement.'], ['Le café fait dessoûler.', false, 'Il réveille, mais l’alcoolémie ne bouge pas.'],
+  ['Une douche froide fait baisser l’alcoolémie.', false, 'Seul le temps le fait.'], ['La tomate est un fruit.', true, 'En botanique, oui.'],
+  ['La tour Eiffel est un peu plus haute en été.', true, 'Le métal se dilate avec la chaleur.'], ['Une pieuvre a trois cœurs.', true, 'Et le sang bleu.'],
+  ['Napoléon était minuscule pour son époque.', false, 'Il était dans la moyenne.'], ['On voit la Grande Muraille à l’œil nu depuis la Lune.', false, 'Elle est bien trop étroite.'],
+  ['L’Australie est plus large que la Lune.', true, 'Environ 4 000 km contre 3 500.'], ['La banane est une baie.', true, 'En botanique, oui. La fraise, non.'],
+  ['Un poisson rouge a trois secondes de mémoire.', false, 'Il retient des choses pendant des mois.'], ['La vodka vient toujours de la pomme de terre.', false, 'Elle est le plus souvent faite de céréales.'],
+  ['Il y a plus d’arbres sur Terre que d’étoiles dans la Voie lactée.', true, 'Environ 3 000 milliards d’arbres.'], ['Sur Vénus, un jour dure plus longtemps qu’une année.', true, 'Elle tourne très lentement sur elle-même.'],
+  ['Les chauves-souris sont aveugles.', false, 'Elles voient, en plus de leur sonar.'], ['Les Vikings portaient des casques à cornes.', false, 'Une invention du XIXe siècle.'],
+  ['L’œil de l’autruche est plus gros que son cerveau.', true, 'Oui, vraiment.'], ['La foudre ne tombe jamais deux fois au même endroit.', false, 'La tour Eiffel est touchée plusieurs fois par an.'],
+  ['On n’utilise que 10 % de son cerveau.', false, 'On l’utilise en entier.'], ['Un demi et un ballon de vin contiennent à peu près autant d’alcool.', true, 'Environ 10 g chacun.']];
+// L'imposteur reçoit le second mot, proche du premier.
+const PAIRES = [['Bière', 'Cidre'], ['Pizza', 'Tarte flambée'], ['Plage', 'Piscine'], ['Chat', 'Lapin'], ['Karaoké', 'Concert'], ['Métro', 'Bus'], ['Guitare', 'Violon'], ['Ski', 'Luge'], ['Kebab', 'Burger'],
+  ['Mariage', 'Anniversaire'], ['Café', 'Thé'], ['Vampire', 'Zombie'], ['Tongs', 'Baskets'], ['Camping', 'Hôtel'], ['Moustache', 'Barbe'], ['Pastis', 'Rhum'], ['Dentiste', 'Coiffeur'], ['Père Noël', 'Lutin'], ['Raclette', 'Fondue'], ['Tequila', 'Vodka']];
+const ROUE = [['Bois', () => lose(1)], ['Distribue', () => sober ? 'choisis qui fait un gage' : 'donne 2 gorgées'], ['Tous', () => sober ? 'un gage collectif' : '1 gorgée chacun'], ['Sauvé', () => 'rien pour toi'],
+  ['Gage', () => gage()], ['Règle', () => 'invente une règle jusqu’au prochain tour'], ['Eau', () => 'un grand verre d’eau'], ['Voisins', () => sober ? 'tes voisins font un gage' : 'tes deux voisins boivent']];
+
 const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
 const die = n => h('div', { class: 'die', role: 'img', 'aria-label': 'dé : ' + n }, [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => h('i', { class: PIPS[n].includes(i) ? 'on' : null })));
 
@@ -77,7 +98,7 @@ function prompts(title, intro, next, btn = 'Suivant') {
 }
 
 const GAMES = [
-  { icon: '🎯', name: 'Qui boit ?', sub: 'Un joueur au hasard', min: 2, run(players) {
+  { cat: 'Hasard', icon: '🎯', name: 'Qui boit ?', sub: 'Un joueur au hasard', min: 2, run(players) {
     const out = h('div', { class: 'stage huge' }, '🎯');
     const line = h('p', { class: 'result', 'aria-live': 'polite' });
     let busy;
@@ -96,7 +117,7 @@ const GAMES = [
     sheet('Qui boit ?', out, line, h('button', { class: 'btn', onclick: go }, 'Tirer au sort'));
     go();
   } },
-  { icon: '👆', name: 'Le doigt', sub: 'Tous un doigt sur l’écran', run() {
+  { cat: 'Hasard', icon: '👆', name: 'Le doigt', sub: 'Tous un doigt sur l’écran', run() {
     const pad = h('div', { class: 'pad' }), tip = h('p', {}, 'Posez chacun un doigt ici (5 au maximum sur iPhone) et ne bougez plus.');
     pad.append(tip);
     const dots = new Map();
@@ -128,7 +149,7 @@ const GAMES = [
     pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
     sheet('Le doigt', pad).addEventListener('close', () => clearTimeout(timer));
   } },
-  { icon: '🎲', name: 'Dés', sub: 'De 1 à 5 dés', run() {
+  { cat: 'Hasard', icon: '🎲', name: 'Dés', sub: 'De 1 à 5 dés', run() {
     let n = 2;
     const out = h('div', { class: 'stage dice' }), line = h('p', { class: 'result', 'aria-live': 'polite' });
     const go = () => {
@@ -150,7 +171,7 @@ const GAMES = [
     sheet('Dés', count, out, line, h('button', { class: 'btn', onclick: go }, 'Lancer'));
     go();
   } },
-  { icon: '💣', name: 'La bombe', sub: 'Un thème, on se passe le téléphone', run() {
+  { cat: 'Défis', icon: '💣', name: 'La bombe', sub: 'Un thème, on se passe le téléphone', run() {
     const theme = deck(THEMES);
     const out = h('div', { class: 'stage' }, 'Dis un mot du thème, puis passe le téléphone. Celui qui le tient quand ça explose perd.');
     let t;
@@ -167,7 +188,7 @@ const GAMES = [
     } }, 'Allumer la mèche');
     sheet('La bombe', out, btn).addEventListener('close', () => clearTimeout(t));
   } },
-  { icon: '👑', name: 'Le Roi', sub: '52 cartes, une règle chacune', run() {
+  { cat: 'Cartes', icon: '👑', name: 'Le Roi', sub: '52 cartes, une règle chacune', run() {
     let left = shuffle(CARDS);
     const out = h('div', { class: 'stage' }, cardEl(null));
     const info = h('p', { class: 'muted center' }, 'Chacun pioche à son tour.');
@@ -179,7 +200,7 @@ const GAMES = [
     };
     sheet('Le Roi', out, info, h('button', { class: 'btn', onclick: go }, 'Piocher'));
   } },
-  { icon: '🃏', name: 'Plus ou moins', sub: 'Devine la prochaine carte', run() {
+  { cat: 'Cartes', icon: '🃏', name: 'Plus ou moins', sub: 'Devine la prochaine carte', run() {
     let left = shuffle(CARDS), cur = left.pop(), streak = 0;
     const out = h('div', { class: 'stage' }), line = h('p', { class: 'result', 'aria-live': 'polite' }, 'La prochaine sera…');
     const show = () => fill(out, cardEl(cur));
@@ -197,7 +218,7 @@ const GAMES = [
     sheet('Plus ou moins', out, line, h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: () => guess(true) }, 'Plus haute'), h('button', { class: 'btn', onclick: () => guess(false) }, 'Plus basse')));
   } },
-  { icon: '⏱️', name: '10 secondes', sub: 'Arrête pile, sans chrono visible', run() {
+  { cat: 'Défis', icon: '⏱️', name: '10 secondes', sub: 'Arrête pile, sans chrono visible', run() {
     let t0 = 0;
     const scores = [];
     const out = h('div', { class: 'stage huge' }, '10,00'), list = h('ol', { class: 'tiers' });
@@ -213,15 +234,15 @@ const GAMES = [
     } }, 'Démarrer');
     sheet('10 secondes', out, btn, list);
   } },
-  { icon: '🙊', name: 'Je n’ai jamais', sub: 'Ceux qui l’ont fait perdent', run() {
+  { cat: 'Ambiance', icon: '🙊', name: 'Je n’ai jamais', sub: 'Ceux qui l’ont fait perdent', run() {
     const next = deck(JAMAIS);
     prompts('Je n’ai jamais', sober ? 'Ceux qui l’ont déjà fait lèvent la main et racontent.' : 'Ceux qui l’ont déjà fait boivent une gorgée.', () => h('b', {}, 'Je n’ai jamais ' + next()));
   } },
-  { icon: '👉', name: 'Qui pourrait…', sub: 'Tout le monde pointe du doigt', run() {
+  { cat: 'Ambiance', icon: '👉', name: 'Qui pourrait…', sub: 'Tout le monde pointe du doigt', run() {
     const next = deck(POURRAIT);
     prompts('Qui pourrait…', 'À trois, chacun désigne quelqu’un. Le plus désigné prend ' + (sober ? 'un gage.' : 'une gorgée par vote.'), () => h('b', {}, 'Qui pourrait ' + next() + ' ?'));
   } },
-  { icon: '🔥', name: 'Action ou vérité', sub: 'Un joueur, un choix', min: 1, run(players) {
+  { cat: 'Ambiance', icon: '🔥', name: 'Action ou vérité', sub: 'Un joueur, un choix', min: 1, run(players) {
     const v = deck(VERITES), a = deck(ACTIONS);
     const out = h('div', { class: 'stage' });
     const btns = h('div', { class: 'row' });
@@ -234,17 +255,17 @@ const GAMES = [
     sheet('Action ou vérité', out, btns);
     turn();
   } },
-  { icon: '⚖️', name: 'Tu préfères', sub: 'La minorité perd', run() {
+  { cat: 'Ambiance', icon: '⚖️', name: 'Tu préfères', sub: 'La minorité perd', run() {
     const next = deck(PREFERES);
     prompts('Tu préfères', 'Tout le monde vote en même temps. La minorité prend ' + (sober ? 'un gage.' : 'une gorgée.'), () => {
       const [a, b] = next();
       return [h('b', {}, a), h('span', {}, 'ou'), h('b', {}, b)];
     });
   } },
-  { icon: '🪙', name: 'Pile ou face', sub: 'Pour trancher', run() {
+  { cat: 'Hasard', icon: '🪙', name: 'Pile ou face', sub: 'Pour trancher', run() {
     prompts('Pile ou face', 'Annonce avant de lancer.', () => { buzz(40); return h('b', { class: 'coin' }, rnd(2) ? 'Pile' : 'Face'); }, 'Relancer');
   } },
-  { icon: '🤝', name: 'Équipes', sub: 'Tirage au sort', min: 2, run(players) {
+  { cat: 'Hasard', icon: '🤝', name: 'Équipes', sub: 'Tirage au sort', min: 2, run(players) {
     let n = 2;
     const out = h('div', { class: 'teams' }), count = h('div', { class: 'seg' });
     const go = () => {
@@ -257,20 +278,231 @@ const GAMES = [
     sheet('Équipes', count, out, h('button', { class: 'btn', onclick: go }, 'Mélanger'));
     go();
   } },
+  { cat: 'Hasard', icon: '🎡', name: 'La roue', sub: 'Tourne et assume', run() {
+    const COL = ['#d97706', '#1d4ed8', '#be185d', '#047857', '#7c3aed', '#b45309', '#0e7490', '#b91c1c'];
+    const n = ROUE.length, a = 360 / n, pt = (deg, r) => [50 + r * Math.sin(deg * Math.PI / 180), 50 - r * Math.cos(deg * Math.PI / 180)];
+    const wheel = svg('g', { class: 'wheel' }, ROUE.map(([t], i) => {
+      const [x1, y1] = pt(i * a - a / 2, 49), [x2, y2] = pt(i * a + a / 2, 49), [tx, ty] = pt(i * a, 31);
+      return [svg('path', { d: `M50 50L${x1} ${y1}A49 49 0 0 1 ${x2} ${y2}Z`, fill: COL[i] }), svg('text', { x: tx, y: ty, transform: `rotate(${i * a} ${tx} ${ty})`, 'text-anchor': 'middle' }, t)];
+    }));
+    const line = h('p', { class: 'result', 'aria-live': 'polite' });
+    let turn = 0, busy = false;
+    const btn = h('button', { class: 'btn', onclick: () => {
+      if (busy) return;
+      busy = true;
+      fill(line);
+      const i = rnd(n);
+      turn = Math.ceil(turn / 360) * 360 + 1440 - i * a;
+      wheel.style.transform = `rotate(${turn}deg)`;
+      setTimeout(() => { busy = false; if (!btn.isConnected) return; fill(line, `${ROUE[i][0]} : ${ROUE[i][1]()}`); buzz(80); }, 3100);
+    } }, 'Tourner');
+    sheet('La roue', h('div', { class: 'wheelbox' }, svg('svg', { viewBox: '0 0 100 100', role: 'img', 'aria-label': 'Roue des pénalités' }, wheel)), line, btn);
+  } },
+  { cat: 'Hasard', icon: '🔢', name: 'Nombre maudit', sub: 'Ne tombe pas dessus', run() {
+    let bad, lo, hi;
+    const out = h('div', { class: 'stage' }), input = h('input', { id: 'num', inputmode: 'numeric', autocomplete: 'off', 'aria-label': 'Ton nombre' });
+    const show = () => { fill(out, h('span', {}, 'Le nombre maudit est entre'), h('b', { class: 'range' }, `${lo} et ${hi}`), h('p', { class: 'muted' }, 'Dis un nombre, puis passe le téléphone.')); };
+    const start = () => { bad = 1 + rnd(100); lo = 1; hi = 100; show(); };
+    start();
+    sheet('Nombre maudit', out, h('form', { onsubmit: e => {
+      e.preventDefault();
+      const v = Number(input.value);
+      input.value = '';
+      if (!Number.isInteger(v) || v < lo || v > hi) return toast(`Choisis entre ${lo} et ${hi}.`);
+      if (v === bad) { buzz([200, 80, 300]); fill(out, h('div', { class: 'bomb-off' }, '💀'), h('b', {}, `${bad} ! Perdu, ${lose(3)}`), h('button', { type: 'button', class: 'btn ghost', onclick: start }, 'Rejouer')); return; }
+      v < bad ? lo = v + 1 : hi = v - 1;
+      show();
+    } }, h('div', { class: 'row' }, input, h('button', { class: 'btn auto' }, 'Proposer'))));
+  } },
+  { cat: 'Cartes', icon: '🚌', name: 'Le bus', sub: '4 bonnes réponses pour descendre', run() {
+    let left, got;
+    const out = h('div', { class: 'stage cards' }), line = h('p', { class: 'result', 'aria-live': 'polite' }), btns = h('div', { class: 'row wrap' });
+    const red = c => '♥♦'.includes(c.s), val = c => RANKS.indexOf(c.r);
+    const Q = [
+      ['Rouge ou noir ?', { Rouge: c => red(c), Noir: c => !red(c) }],
+      ['Plus haute ou plus basse que la première ?', { Plus: c => val(c) > val(got[0]), Moins: c => val(c) < val(got[0]) }],
+      ['Entre les deux, ou dehors ?', { Entre: c => val(c) > Math.min(val(got[0]), val(got[1])) && val(c) < Math.max(val(got[0]), val(got[1])), Dehors: c => val(c) < Math.min(val(got[0]), val(got[1])) || val(c) > Math.max(val(got[0]), val(got[1])) }],
+      ['Quel signe ?', Object.fromEntries(['♠', '♥', '♦', '♣'].map(s => [s, c => c.s === s]))],
+    ];
+    const ask = msg => {
+      fill(out, got.length ? got.map(cardEl) : cardEl(null));
+      fill(line, msg, got.length < 4 && h('span', { class: 'q' }, Q[got.length][0]));
+      fill(btns, got.length === 4 ? h('button', { class: 'btn', onclick: () => { got = []; ask(''); } }, 'Joueur suivant') :
+        Object.entries(Q[got.length][1]).map(([t, f]) => h('button', { class: 'btn', onclick: () => {
+          if (!left.length) left = shuffle(CARDS);
+          const step = got.length, c = left.pop(), good = f(c);
+          got.push(c);
+          if (good) return ask(step === 3 ? 'Tu descends du bus, tu distribues ! ' : 'Bien vu. ');
+          buzz(120);
+          fill(out, got.map(cardEl));
+          fill(line, `Raté, ${lose(step + 1)}. Tu repars du début.`);
+          fill(btns, h('button', { class: 'btn', onclick: () => { got = []; ask(''); } }, 'Recommencer'));
+        } }, t)));
+    };
+    left = shuffle(CARDS); got = [];
+    sheet('Le bus', out, line, btns);
+    ask('');
+  } },
+  { cat: 'Cartes', icon: '🐎', name: 'Course de chevaux', sub: 'Mise sur un signe', run() {
+    const SUITS = ['♠', '♥', '♦', '♣'], GOAL = 8;
+    const line = h('p', { class: 'result', 'aria-live': 'polite' }, 'Chacun mise sur un signe, puis lancez la course.');
+    const track = SUITS.map(s => { const run = h('i', {}, '🐎'); return { s, run, n: 0, el: h('div', { class: 'lane' }, h('b', { class: '♥♦'.includes(s) ? 'red' : null }, s), h('div', { class: 'way' }, run)) }; });
+    const place = l => l.run.style.setProperty('left', `calc(${l.n / GOAL} * (100% - 34px))`);
+    let t;
+    const btn = h('button', { class: 'btn', onclick: () => {
+      btn.hidden = true;
+      track.forEach(l => { l.n = 0; place(l); });
+      fill(line, 'C’est parti !');
+      const step = () => {
+        if (!btn.isConnected) return;
+        const l = pick(track);
+        l.n++;
+        place(l);
+        if (l.n < GOAL) { t = setTimeout(step, 330); return; }
+        buzz([60, 40, 120]);
+        fill(line, `${l.s} gagne ! Ceux qui ont misé dessus distribuent, les autres : ${sober ? 'un gage collectif' : sips(2)}.`);
+        fill(btn, 'Nouvelle course');
+        btn.hidden = false;
+      };
+      t = setTimeout(step, 400);
+    } }, 'Lancer la course');
+    sheet('Course de chevaux', h('div', { class: 'track' }, track.map(l => l.el)), line, btn).addEventListener('close', () => clearTimeout(t));
+  } },
+  { cat: 'Défis', icon: '⚡', name: 'Duel de réflexes', sub: 'À deux, chacun son côté', run() {
+    let state = 'idle', t;
+    const msg = h('p', {}), side = [0, 1].map(i => h('button', { class: 'duel', 'aria-label': 'Côté ' + (i ? 'bas' : 'haut') }));
+    const set = (s, m, a = '', b = '') => { state = s; fill(msg, m); side.forEach((el, i) => { el.className = 'duel ' + [a, b][i]; }); };
+    const arm = () => {
+      set('wait', 'Attendez le vert…');
+      t = setTimeout(() => { if (msg.isConnected) { set('go', 'MAINTENANT !', 'go', 'go'); buzz(40); } }, 1500 + rnd(4500));
+    };
+    side.forEach((el, i) => el.addEventListener('pointerdown', () => {
+      if (state === 'idle') return arm();
+      if (state !== 'go' && state !== 'wait') return;
+      clearTimeout(t);
+      // Toucher avant le vert fait perdre.
+      const loser = state === 'wait' ? i : 1 - i;
+      const early = state === 'wait';
+      set('end', `${early ? 'Trop tôt ! ' : ''}${loser ? 'Le bas' : 'Le haut'} perd : ${lose(2)}`, loser ? 'win' : 'lost', loser ? 'lost' : 'win');
+      buzz(100);
+      setTimeout(() => { if (state === 'end') state = 'idle'; }, 1200);
+    }));
+    set('idle', 'Touchez l’écran pour commencer.');
+    sheet('Duel de réflexes', h('div', { class: 'arena' }, side[0], msg, side[1])).addEventListener('close', () => clearTimeout(t));
+  } },
+  { cat: 'Défis', icon: '🖐️', name: '3 en 5 secondes', sub: 'Vite, trois réponses', run() {
+    const next = deck(TROIS);
+    let t;
+    const out = h('div', { class: 'stage' }, 'Donne trois réponses en 5 secondes. Le groupe juge.');
+    const go = () => {
+      clearInterval(t);
+      let n = 5;
+      const what = next(), num = h('b', { class: 'count' }, n);
+      fill(out, h('b', {}, '3 ' + what), num);
+      t = setInterval(() => {
+        if (!out.isConnected) return clearInterval(t);
+        if (--n) return fill(num, n);
+        clearInterval(t);
+        buzz([150, 60, 150]);
+        fill(num, 'Stop !');
+        out.append(h('p', { class: 'muted' }, 'Raté : ' + lose(2)));
+      }, 1000);
+    };
+    sheet('3 en 5 secondes', out, h('button', { class: 'btn', onclick: go }, 'Suivant')).addEventListener('close', () => clearInterval(t));
+  } },
+  { cat: 'Défis', icon: '🎨', name: 'Mémoire', sub: 'Répète la suite de couleurs', run() {
+    const COL = ['#f59e0b', '#3b82f6', '#10b981', '#ec4899'], NAMES = ['orange', 'bleu', 'vert', 'rose'];
+    let seq = [], at = 0, open = false;
+    const line = h('p', { class: 'result', 'aria-live': 'polite' }, 'Regarde, puis répète.');
+    const pads = COL.map((c, i) => h('button', { class: 'simon', 'aria-label': NAMES[i], style: { '--c': c }, onclick: () => {
+      if (!open) return;
+      flash(i);
+      if (seq[at] !== i) { open = false; buzz(200); fill(line, `Perdu à ${seq.length} : ${lose(2)}`); btn.hidden = false; return; }
+      if (++at === seq.length) { open = false; fill(line, `Niveau ${seq.length} réussi`); setTimeout(play, 800); }
+    } }));
+    const flash = i => { pads[i].classList.add('lit'); setTimeout(() => pads[i].classList.remove('lit'), 260); };
+    const play = () => {
+      if (!line.isConnected) return;
+      seq.push(rnd(4)); at = 0;
+      seq.forEach((c, k) => setTimeout(() => flash(c), 480 * (k + 1)));
+      setTimeout(() => { open = true; fill(line, 'À toi'); }, 480 * (seq.length + 1));
+    };
+    const btn = h('button', { class: 'btn', onclick: () => { btn.hidden = true; seq = []; fill(line, 'Regarde bien…'); play(); } }, 'Jouer');
+    sheet('Mémoire', h('div', { class: 'simons' }, pads), line, btn);
+  } },
+  { cat: 'Défis', icon: '🎭', name: 'Mime', sub: 'Une minute pour faire deviner', run() {
+    const next = deck(MIMES);
+    let t;
+    const out = h('div', { class: 'stage' }, 'Prends le téléphone, cache l’écran et mime ce qui s’affiche.');
+    const go = () => {
+      clearInterval(t);
+      let n = 60;
+      const num = h('b', { class: 'count' }, n);
+      fill(out, h('span', {}, 'Mime'), h('b', {}, next()), num);
+      t = setInterval(() => {
+        if (!out.isConnected) return clearInterval(t);
+        fill(num, --n || 'Temps écoulé : ' + lose(2));
+        if (!n) { clearInterval(t); buzz([150, 60, 150]); }
+      }, 1000);
+    };
+    sheet('Mime', out, h('button', { class: 'btn', onclick: go }, 'Nouveau mime')).addEventListener('close', () => clearInterval(t));
+  } },
+  { cat: 'Ambiance', icon: '🕵️', name: 'L’imposteur', sub: 'Un mot secret, un intrus', min: 3, run(players) {
+    const next = deck(PAIRES);
+    const out = h('div', { class: 'stage' }), btns = h('div', { class: 'row' });
+    const b = (t, f) => fill(btns, h('button', { class: 'btn', onclick: f }, t));
+    const start = () => {
+      const [good, odd] = next(), order = shuffle(players), spy = rnd(order.length);
+      const turn = i => {
+        if (i === order.length) {
+          fill(out, h('b', {}, `${order[0]} commence`), h('p', {}, 'Chacun donne un indice sur son mot, sans le dire. Puis on vote : un seul joueur a un mot différent.'));
+          b('Révéler', () => { fill(out, h('span', {}, 'L’imposteur était'), h('b', {}, order[spy]), h('p', {}, `Son mot : ${odd}. Les autres : ${good}.`), h('p', { class: 'muted' }, `Démasqué : ${lose(3)}. Sinon, ${sober ? 'gage pour tous les autres' : 'tous les autres boivent'}.`)); b('Nouvelle partie', start); });
+          return;
+        }
+        fill(out, h('span', {}, 'Passe le téléphone à'), h('b', {}, order[i]));
+        b('Voir mon mot', () => { fill(out, h('span', {}, order[i] + ', ton mot est'), h('b', {}, i === spy ? odd : good)); b('Cacher', () => turn(i + 1)); });
+      };
+      turn(0);
+    };
+    sheet('L’imposteur', out, btns);
+    start();
+  } },
+  { cat: 'Ambiance', icon: '🎤', name: 'Chante !', sub: 'Une chanson avec ce mot', run() {
+    const next = deck(CHANTE);
+    prompts('Chante !', 'Chacun son tour, chante un bout de chanson qui contient le mot. Le premier qui sèche perd.', () => h('b', {}, '« ' + next() + ' »'), 'Autre mot');
+  } },
+  { cat: 'Ambiance', icon: '🧠', name: 'Vrai ou faux', sub: 'Tout le monde vote', run() {
+    const next = deck(VF);
+    const out = h('div', { class: 'stage' }), btns = h('div', { class: 'row' });
+    const go = () => {
+      const [q, ok, why] = next();
+      fill(out, h('b', {}, q));
+      const say = v => { fill(out, h('span', {}, q), h('b', {}, ok ? 'Vrai' : 'Faux'), h('p', {}, why), h('p', { class: 'muted' }, v === ok ? 'Bien joué, tu distribues.' : 'Raté, ' + lose(1))); fill(btns, h('button', { class: 'btn', onclick: go }, 'Question suivante')); };
+      fill(btns, h('button', { class: 'btn', onclick: () => say(true) }, 'Vrai'), h('button', { class: 'btn', onclick: () => say(false) }, 'Faux'));
+    };
+    sheet('Vrai ou faux', out, btns);
+    go();
+  } },
 ];
+
+const CATS = ['Hasard', 'Cartes', 'Défis', 'Ambiance'];
 
 export function gamesPane(getPlayers) {
   const mode = h('div', { class: 'seg' });
   const draw = () => fill(mode, [['Gorgées', false], ['Gages sans alcool', true]].map(([t, v]) =>
     h('button', { 'aria-pressed': String(sober === v), onclick: () => { sober = v; try { localStorage.setItem('ep2_sober', v ? '1' : '0'); } catch {} draw(); } }, t)));
   draw();
+  const play = g => {
+    const p = getPlayers();
+    if (g.min && p.length < g.min) return toast('Il faut au moins ' + g.min + ' personnes dans la soirée.');
+    g.run(p);
+  };
   return [
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Jeux'), h('span', { class: 'muted' }, 'Un seul téléphone suffit')),
     mode,
-    h('div', { class: 'grid' }, GAMES.map(g => h('button', { class: 'tile', onclick: () => {
-      const p = getPlayers();
-      if (g.min && p.length < g.min) return toast('Il faut au moins ' + g.min + ' personnes dans la soirée.');
-      g.run(p);
-    } }, h('span', { class: 'emo', 'aria-hidden': 'true' }, g.icon), h('b', {}, g.name), h('small', {}, g.sub)))),
+    h('button', { class: 'btn', id: 'any-game', onclick: () => play(pick(GAMES.filter(g => !g.min || getPlayers().length >= g.min))) }, 'Un jeu au hasard'),
+    CATS.map(c => h('section', {}, h('h3', { class: 'cat' }, c), h('div', { class: 'grid' }, GAMES.filter(g => g.cat === c).map(g =>
+      h('button', { class: 'tile', onclick: () => play(g) },
+        h('span', { class: 'emo', 'aria-hidden': 'true' }, g.icon), h('b', {}, g.name), h('small', {}, g.sub)))))),
   ];
 }

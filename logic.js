@@ -110,10 +110,25 @@ const absorb = (at, foods) => {
 export const STEP = 5 * 60e3;
 export const grams = d => d.vol * 10 * (d.abv / 100) * 0.8;
 
-// Points [temps, g/L] toutes les 5 min entre from et to.
+// Repères d'état, en g/L, d'après le Manuel MSD. Ils varient beaucoup d'une personne à l'autre.
+export const ZONES = [
+  { from: 0, emoji: '🌱', name: 'Sobre ou presque', text: 'peu d’effets ressentis' },
+  { from: 0.2, emoji: '😌', name: 'Détendu, moins vif', text: 'légère somnolence, conduite déjà perturbée' },
+  { from: 0.5, emoji: '🥴', name: 'Jugement altéré', text: 'gestes nettement moins précis' },
+  { from: 1, emoji: '🤪', name: 'Ça titube', text: 'paroles confuses, plus d’inhibition, trous de mémoire' },
+  { from: 1.5, emoji: '😵', name: 'Confusion', text: 'désorienté, amorphe : ne le laissez pas seul' },
+  { from: 3, emoji: '🚑', name: 'Perte de conscience', text: 'fréquente à ce niveau : appelez le 15 ou le 112' },
+  { from: 4, emoji: '☠️', name: 'Danger de mort', text: 'appelez le 15 ou le 112 tout de suite' },
+];
+export const zoneOf = v => ZONES.findLast ? ZONES.findLast(z => v >= z.from) : [...ZONES].reverse().find(z => v >= z.from);
+
+// Temps pour boire un verre, en heures : un shot d'un coup, sinon 6 min par EP, entre 5 et 45 min.
+export const sipTime = d => (d.vol <= 6 ? 1 : Math.min(45, Math.max(5, ep(d.vol, d.abv) * 6))) / 60;
+
+// Points [temps, g/L] toutes les 5 min entre from et to. L'heure d'un verre est celle où on le commence.
 export function bacCurve(drinks, { k, burn }, from, to, foods = []) {
   const dt = STEP / 3600e3;
-  const list = drinks.map(d => { const h = absorb(d.at, foods); return { at: d.at, end: d.at + h * 3600e3, rate: grams(d) / h }; }).filter(d => d.rate > 0);
+  const list = drinks.map(d => { const h = absorb(d.at, foods) + sipTime(d); return { at: d.at, end: d.at + h * 3600e3, rate: grams(d) / h }; }).filter(d => d.rate > 0);
   const t0 = Math.min(from, ...list.map(d => d.at));
   let c = 0, before = 0;
   const out = [];
