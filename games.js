@@ -1,57 +1,10 @@
 // Jeux de soirée : tout se passe sur ce téléphone, on se le passe.
 import { h, fill, svg, sheet, toast } from './ui.js';
+import { rnd, pick, shuffle, buzz, deck, gage, sober, setSober, sips, fine, lose, RANKS, CARDS, cardEl, die, prompts } from './games-kit.js';
+import { VF, JAMAIS, POURRAIT, VERITES, ACTIONS, PREFERES, THEMES, MIMES, CHANTE, TROIS, PAIRES } from './games-words.js';
+import { MORE } from './games-more.js';
+import { CROWD } from './games-crowd.js';
 
-const rnd = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
-const pick = a => a[rnd(a.length)];
-const shuffle = a => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = rnd(i + 1); [b[i], b[j]] = [b[j], b[i]]; } return b; };
-const buzz = p => navigator.vibrate?.(p);
-
-// Pioche sans répétition tant que la liste n'est pas épuisée.
-const deck = list => { let left = []; return () => (left.length ? left : (left = shuffle(list))).pop(); };
-
-const GAGES = ['imite quelqu’un du groupe jusqu’à ce qu’on devine', 'parle avec un accent pendant 5 minutes', 'fais 10 squats',
-  'chante le refrain de ton choix', 'raconte ta pire honte', 'danse 20 secondes sans musique', 'laisse ton voisin choisir ta prochaine photo pour le chat',
-  'fais un compliment sincère à chacun', 'parle en rimes jusqu’à ton prochain tour', 'va chercher de l’eau pour tout le monde',
-  'raconte une blague, si personne ne rit tu en refais une', 'tiens en équilibre sur un pied jusqu’au prochain tour'];
-const gage = deck(GAGES);
-
-let sober = false;
-try { sober = localStorage.getItem('ep2_sober') === '1'; } catch {}
-const sips = n => `${n} gorgée${n > 1 ? 's' : ''}`;
-const fine = (who, n = 1 + rnd(3)) => sober ? `${who} : ${gage()} !` : `${who} boit ${sips(n)} !`;
-const lose = (n = 2) => sober ? `gage : ${gage()}` : `${sips(n)}`;
-
-const JAMAIS = ['envoyé un message à la mauvaise personne', 'fait semblant de connaître quelqu’un qui me saluait', 'raté un train ou un avion',
-  'menti sur mon âge', 'dormi dans des transports et raté mon arrêt', 'cassé un objet chez quelqu’un sans le dire', 'pleuré devant un dessin animé',
-  'stalké un ex sur les réseaux', 'fait une sieste au travail', 'mangé un truc tombé par terre', 'oublié l’anniversaire d’un proche',
-  'chanté dans un karaoké', 'fini une soirée en kebab', 'perdu mon téléphone en soirée', 'regardé une série en cachette sans attendre l’autre',
-  'fait croire que j’étais malade pour ne pas sortir', 'pris un râteau mémorable', 'porté le même t-shirt trois jours de suite',
-  'googlé mon propre nom', 'ri à une blague que je n’avais pas comprise', 'quitté une soirée sans dire au revoir', 'reçu une amende dans les transports',
-  'gardé un cadeau pour le réoffrir', 'parlé tout seul dans la rue', 'liké une très vieille photo par accident', 'fait un tatouage que je regrette',
-  'dansé sur une table', 'oublié le prénom de quelqu’un juste après l’avoir entendu', 'appelé un prof « maman »', 'triché à un jeu de société'];
-const POURRAIT = ['s’endormir en premier ce soir', 'devenir célèbre', 'rater son propre mariage', 'survivre à une apocalypse zombie', 'se perdre avec un GPS',
-  'adopter dix chats', 'gagner au loto et perdre le ticket', 'partir vivre à l’autre bout du monde', 'pleurer devant une pub', 'envoyer un message à son ex ce soir',
-  'commander à manger à 3h du matin', 'se faire virer d’un musée', 'parler à un inconnu pendant deux heures', 'oublier son passeport à l’aéroport',
-  'devenir président', 'finir en télé-réalité', 'raconter toute la fin d’un film', 'courir un marathon sur un coup de tête', 'arriver en retard à son enterrement',
-  'dépenser tout son salaire en une soirée', 'ouvrir un bar', 'dire oui à n’importe quel défi', 'faire une gaffe devant ses beaux-parents', 'répondre à un mail pro pendant la soirée'];
-const VERITES = ['Quel est ton plus gros mensonge de l’année ?', 'Qui, ici, choisirais-tu pour un tour du monde ?', 'Quelle est ta chanson honteuse préférée ?',
-  'Quelle est la dernière chose que tu as cherchée sur ton téléphone ?', 'Quel est ton pire rendez-vous ?', 'Quelle rumeur sur toi est vraie ?',
-  'Quel est le défaut que tu caches le mieux ?', 'Quelle est ta plus grande peur ridicule ?', 'Quel message regrettes-tu d’avoir envoyé ?',
-  'Qu’est-ce que tu as acheté de plus inutile ?', 'Avec qui échangerais-tu ta vie une semaine ?', 'Quelle est ta plus belle rencontre ?',
-  'Quelle bêtise d’enfance n’as-tu jamais avouée ?', 'Quel compliment t’a le plus marqué ?'];
-const ACTIONS = ['Lis ton dernier SMS à voix haute (ou refuse et prends la pénalité).', 'Fais deviner un film sans parler.', 'Imite un animal choisi par ton voisin.',
-  'Fais une déclaration d’amour à un objet de la pièce.', 'Défile comme sur un podium.', 'Parle comme un GPS jusqu’à ton prochain tour.',
-  'Prends un selfie de groupe et poste-le dans le chat.', 'Invente une pub pour ton verre.', 'Fais un discours de président pendant 30 secondes.',
-  'Échange un vêtement ou un accessoire avec quelqu’un.', 'Commente la soirée comme un match de foot.', 'Garde les yeux fermés jusqu’à ton prochain tour.',
-  'Raconte ta journée façon bande-annonce.', 'Fais rire quelqu’un en moins d’une minute.'];
-const PREFERES = [['ne plus jamais manger de fromage', 'ne plus jamais manger de dessert'], ['pouvoir voler', 'pouvoir être invisible'],
-  ['toujours avoir 10 minutes de retard', 'toujours avoir une heure d’avance'], ['vivre sans musique', 'vivre sans films ni séries'],
-  ['parler toutes les langues', 'parler aux animaux'], ['connaître la date de ta mort', 'connaître sa cause'], ['une plage déserte', 'un chalet sous la neige'],
-  ['revivre ta meilleure soirée', 'découvrir la prochaine'], ['ne plus avoir de téléphone', 'ne plus avoir d’eau chaude'], ['être toujours trop habillé', 'n’être jamais assez habillé'],
-  ['lire dans les pensées', 'voyager dans le temps'], ['chanter tout ce que tu dis', 'danser dès que tu marches'], ['un mois sans amis', 'un mois sans internet'],
-  ['avoir un rire ridicule', 'avoir une démarche ridicule'], ['tout savoir', 'tout pouvoir s’offrir']];
-const THEMES = ['Marques de bière', 'Pays d’Afrique', 'Pokémon', 'Prénoms en L', 'Fromages', 'Films avec un animal', 'Villes d’Espagne', 'Objets de cuisine', 'Rappeurs',
-  'Cocktails', 'Joueurs de foot', 'Séries', 'Excuses pour être en retard', 'Fruits', 'Super-héros', 'Capitales', 'Mots qui riment avec « soirée »', 'Sports olympiques', 'Marques de voitures', 'Choses qu’on trouve dans un sac'];
 const ROI = {
   A: ['Cascade', 'Tout le monde boit en même temps, chacun s’arrête après son voisin.'], 2: ['Toi', 'Tu désignes quelqu’un.'], 3: ['Moi', 'C’est pour toi.'],
   4: ['Au sol', 'Le dernier à toucher le sol perd.'], 5: ['Pouce', 'Pose ton pouce sur la table quand tu veux : le dernier à t’imiter perd.'],
@@ -60,42 +13,11 @@ const ROI = {
   V: ['Règle', 'Invente une règle qui vaut jusqu’à la fin de la partie.'], D: ['Questions', 'Pose des questions en chaîne : celui qui répond au lieu de questionner perd.'],
   R: ['Roi', 'Distribue 3 pénalités comme tu veux.'],
 };
-const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'V', 'D', 'R', 'A'];
-const CARDS = RANKS.flatMap(r => ['♠', '♥', '♦', '♣'].map(s => ({ r, s })));
-const cardEl = c => h('div', { class: 'playcard' + (c && '♥♦'.includes(c.s) ? ' red' : '') }, c ? [h('b', {}, c.r), h('span', {}, c.s)] : '🍺');
-
-const MIMES = ['un surfeur', 'quelqu’un qui rate son bus', 'un barman débordé', 'un chat qui a peur', 'Dracula', 'un arbitre de foot', 'un bébé qui apprend à marcher', 'un chef étoilé', 'un astronaute',
-  'une statue qui s’ennuie', 'un touriste perdu', 'un DJ', 'un pingouin', 'quelqu’un au réveil', 'un prof de yoga', 'un plongeur', 'une star sur le tapis rouge', 'un moustique', 'un déménageur', 'un golfeur furieux'];
-const CHANTE = ['amour', 'soleil', 'nuit', 'danser', 'cœur', 'Paris', 'été', 'pluie', 'mer', 'ami', 'temps', 'yeux', 'rêve', 'fête', 'route', 'bleu', 'partir', 'feu', 'demain', 'vie'];
-const TROIS = ['bières', 'pays d’Asie', 'choses froides', 'acteurs français', 'raisons de pleurer', 'fromages', 'mots en « ette »', 'sports avec une balle', 'rappeurs', 'choses qui collent', 'villes en B',
-  'animaux à rayures', 'séries', 'cocktails', 'objets rouges', 'métiers dangereux', 'desserts', 'chanteuses', 'choses qu’on perd', 'marques de chaussures'];
-const VF = [['Le champagne est un vin.', true, 'Un vin effervescent, tout simplement.'], ['Le café fait dessoûler.', false, 'Il réveille, mais l’alcoolémie ne bouge pas.'],
-  ['Une douche froide fait baisser l’alcoolémie.', false, 'Seul le temps le fait.'], ['La tomate est un fruit.', true, 'En botanique, oui.'],
-  ['La tour Eiffel est un peu plus haute en été.', true, 'Le métal se dilate avec la chaleur.'], ['Une pieuvre a trois cœurs.', true, 'Et le sang bleu.'],
-  ['Napoléon était minuscule pour son époque.', false, 'Il était dans la moyenne.'], ['On voit la Grande Muraille à l’œil nu depuis la Lune.', false, 'Elle est bien trop étroite.'],
-  ['L’Australie est plus large que la Lune.', true, 'Environ 4 000 km contre 3 500.'], ['La banane est une baie.', true, 'En botanique, oui. La fraise, non.'],
-  ['Un poisson rouge a trois secondes de mémoire.', false, 'Il retient des choses pendant des mois.'], ['La vodka vient toujours de la pomme de terre.', false, 'Elle est le plus souvent faite de céréales.'],
-  ['Il y a plus d’arbres sur Terre que d’étoiles dans la Voie lactée.', true, 'Environ 3 000 milliards d’arbres.'], ['Sur Vénus, un jour dure plus longtemps qu’une année.', true, 'Elle tourne très lentement sur elle-même.'],
-  ['Les chauves-souris sont aveugles.', false, 'Elles voient, en plus de leur sonar.'], ['Les Vikings portaient des casques à cornes.', false, 'Une invention du XIXe siècle.'],
-  ['L’œil de l’autruche est plus gros que son cerveau.', true, 'Oui, vraiment.'], ['La foudre ne tombe jamais deux fois au même endroit.', false, 'La tour Eiffel est touchée plusieurs fois par an.'],
-  ['On n’utilise que 10 % de son cerveau.', false, 'On l’utilise en entier.'], ['Un demi et un ballon de vin contiennent à peu près autant d’alcool.', true, 'Environ 10 g chacun.']];
 // L'imposteur reçoit le second mot, proche du premier.
-const PAIRES = [['Bière', 'Cidre'], ['Pizza', 'Tarte flambée'], ['Plage', 'Piscine'], ['Chat', 'Lapin'], ['Karaoké', 'Concert'], ['Métro', 'Bus'], ['Guitare', 'Violon'], ['Ski', 'Luge'], ['Kebab', 'Burger'],
-  ['Mariage', 'Anniversaire'], ['Café', 'Thé'], ['Vampire', 'Zombie'], ['Tongs', 'Baskets'], ['Camping', 'Hôtel'], ['Moustache', 'Barbe'], ['Pastis', 'Rhum'], ['Dentiste', 'Coiffeur'], ['Père Noël', 'Lutin'], ['Raclette', 'Fondue'], ['Tequila', 'Vodka']];
 const ROUE = [['Bois', () => lose(1)], ['Distribue', () => sober ? 'choisis qui fait un gage' : 'donne 2 gorgées'], ['Tous', () => sober ? 'un gage collectif' : '1 gorgée chacun'], ['Sauvé', () => 'rien pour toi'],
   ['Gage', () => gage()], ['Règle', () => 'invente une règle jusqu’au prochain tour'], ['Eau', () => 'un grand verre d’eau'], ['Voisins', () => sober ? 'tes voisins font un gage' : 'tes deux voisins boivent']];
 
-const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
-const die = n => h('div', { class: 'die', role: 'img', 'aria-label': 'dé : ' + n }, [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => h('i', { class: PIPS[n].includes(i) ? 'on' : null })));
-
 // ---------- les jeux ----------
-
-function prompts(title, intro, next, btn = 'Suivant') {
-  const out = h('div', { class: 'stage' });
-  const go = () => fill(out, next());
-  sheet(title, h('p', { class: 'muted' }, intro), out, h('button', { class: 'btn', onclick: go }, btn));
-  go();
-}
 
 const GAMES = [
   { cat: 'Hasard', icon: '🎯', name: 'Qui boit ?', sub: 'Un joueur au hasard', min: 2, run(players) {
@@ -452,15 +374,16 @@ const GAMES = [
     const out = h('div', { class: 'stage' }), btns = h('div', { class: 'row' });
     const b = (t, f) => fill(btns, h('button', { class: 'btn', onclick: f }, t));
     const start = () => {
-      const [good, odd] = next(), order = shuffle(players), spy = rnd(order.length);
+      const [good, odd] = next(), order = shuffle(players), many = order.length >= 14 ? 3 : order.length >= 8 ? 2 : 1;
+      const spies = shuffle(order.map((_, i) => i)).slice(0, many);
       const turn = i => {
         if (i === order.length) {
-          fill(out, h('b', {}, `${order[0]} commence`), h('p', {}, 'Chacun donne un indice sur son mot, sans le dire. Puis on vote : un seul joueur a un mot différent.'));
-          b('Révéler', () => { fill(out, h('span', {}, 'L’imposteur était'), h('b', {}, order[spy]), h('p', {}, `Son mot : ${odd}. Les autres : ${good}.`), h('p', { class: 'muted' }, `Démasqué : ${lose(3)}. Sinon, ${sober ? 'gage pour tous les autres' : 'tous les autres boivent'}.`)); b('Nouvelle partie', start); });
+          fill(out, h('b', {}, `${order[0]} commence`), h('p', {}, 'Chacun donne un indice sur son mot, sans le dire. Puis on vote : ' + (many > 1 ? `${many} joueurs ont` : 'un seul joueur a') + ' un mot différent.'));
+          b('Révéler', () => { fill(out, h('span', {}, many > 1 ? 'Les imposteurs étaient' : 'L’imposteur était'), h('b', {}, spies.map(i => order[i]).join(', ')), h('p', {}, `${many > 1 ? 'Leur' : 'Son'} mot : ${odd}. Les autres : ${good}.`), h('p', { class: 'muted' }, `Démasqué : ${lose(3)}. Sinon, ${sober ? 'gage pour tous les autres' : 'tous les autres boivent'}.`)); b('Nouvelle partie', start); });
           return;
         }
         fill(out, h('span', {}, 'Passe le téléphone à'), h('b', {}, order[i]));
-        b('Voir mon mot', () => { fill(out, h('span', {}, order[i] + ', ton mot est'), h('b', {}, i === spy ? odd : good)); b('Cacher', () => turn(i + 1)); });
+        b('Voir mon mot', () => { fill(out, h('span', {}, order[i] + ', ton mot est'), h('b', {}, spies.includes(i) ? odd : good)); b('Cacher', () => turn(i + 1)); });
       };
       turn(0);
     };
@@ -485,24 +408,37 @@ const GAMES = [
   } },
 ];
 
-const CATS = ['Hasard', 'Cartes', 'Défis', 'Ambiance'];
+const ALL = [...GAMES, ...MORE, ...CROWD];
+const BIG = 'Grand groupe';
+const CATS = ['Hasard', 'Cartes', 'Défis', 'Ambiance', BIG];
+let cat = null;
 
 export function gamesPane(getPlayers) {
-  const mode = h('div', { class: 'seg' });
+  const mode = h('div', { class: 'seg' }), filter = h('div', { class: 'crew', role: 'group', 'aria-label': 'Catégories de jeux' }), list = h('div', { class: 'games' });
   const draw = () => fill(mode, [['Gorgées', false], ['Gages sans alcool', true]].map(([t, v]) =>
-    h('button', { 'aria-pressed': String(sober === v), onclick: () => { sober = v; try { localStorage.setItem('ep2_sober', v ? '1' : '0'); } catch {} draw(); } }, t)));
-  draw();
+    h('button', { 'aria-pressed': String(sober === v), onclick: () => { setSober(v); draw(); } }, t)));
   const play = g => {
     const p = getPlayers();
     if (g.min && p.length < g.min) return toast('Il faut au moins ' + g.min + ' personnes dans la soirée.');
     g.run(p);
   };
+  // Au hasard dans la catégorie choisie ; les jeux de groupe seulement si on est assez nombreux ou si on les a choisis.
+  const any = () => {
+    const n = getPlayers().length;
+    play(pick(ALL.filter(g => (cat ? g.cat === cat : g.cat !== BIG || n >= 8) && (!g.min || n >= g.min))));
+  };
+  const show = () => {
+    fill(filter, [null, ...CATS].map(c => h('button', { class: 'chip', 'aria-pressed': String(c === cat), onclick: () => { cat = c; show(); } }, c || `Tous (${ALL.length})`)));
+    fill(list, CATS.filter(c => !cat || c === cat).map(c => h('section', {}, h('h3', { class: 'cat' }, c === BIG ? 'Grand groupe, de 6 à 20 et plus' : c), h('div', { class: 'grid' }, ALL.filter(g => g.cat === c).map(g =>
+      h('button', { class: 'tile', onclick: () => play(g) },
+        h('span', { class: 'emo', 'aria-hidden': 'true' }, g.icon), h('b', {}, g.name), h('small', {}, g.sub)))))));
+  };
+  draw();
+  show();
   return [
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Jeux'), h('span', { class: 'muted' }, 'Un seul téléphone suffit')),
     mode,
-    h('button', { class: 'btn', id: 'any-game', onclick: () => play(pick(GAMES.filter(g => !g.min || getPlayers().length >= g.min))) }, 'Un jeu au hasard'),
-    CATS.map(c => h('section', {}, h('h3', { class: 'cat' }, c), h('div', { class: 'grid' }, GAMES.filter(g => g.cat === c).map(g =>
-      h('button', { class: 'tile', onclick: () => play(g) },
-        h('span', { class: 'emo', 'aria-hidden': 'true' }, g.icon), h('b', {}, g.name), h('small', {}, g.sub)))))),
+    h('button', { class: 'btn', id: 'any-game', onclick: any }, 'Un jeu au hasard'),
+    filter, list,
   ];
 }
