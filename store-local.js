@@ -44,7 +44,7 @@ export async function open() {
     watch(code, cb) {
       const f = () => {
         const l = read()[code];
-        cb(l ? { lobby: l.lobby, members: list(l.members), drinks: list(l.drinks), foods: list(l.foods), messages: list(l.messages) } : { gone: true });
+        cb(l ? { lobby: l.lobby, members: list(l.members), drinks: list(l.drinks), foods: list(l.foods), messages: list(l.messages), loaded: true } : { gone: true });
       };
       subs.add(f);
       f();

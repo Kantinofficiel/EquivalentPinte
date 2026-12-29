@@ -1,5 +1,5 @@
 // Réseau d'abord (2,5 s max), sinon la copie gardée : l'appli s'ouvre même sans réseau.
-const CACHE = 'ep-v6';
+const CACHE = 'ep-v7';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'logic.js', 'catalog.js', 'ui.js', 'chart.js', 'games.js', 'store-local.js',
   'store-firebase.js', 'vendor-firebase.js', 'vendor-qrcode.js', 'outfit.woff2', 'manifest.webmanifest', 'icon-192.png'];
 
@@ -21,5 +21,17 @@ self.addEventListener('fetch', e => {
     const late = new Promise(r => setTimeout(r, 2500));
     const fast = await Promise.race([net.catch(() => null), late]);
     return fast || (await cache.match(e.request, { ignoreSearch: true })) || net;
+  })());
+});
+
+// Toucher une notification ramène dans l'appli, sur le bon message.
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const d = e.notification.data || {};
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (!all.length) return self.clients.openWindow('./#' + (d.code || ''));
+    await all[0].focus();
+    all[0].postMessage({ type: 'open', ...d });
   })());
 });

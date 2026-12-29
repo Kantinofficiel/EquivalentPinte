@@ -72,7 +72,7 @@ export async function open(config, onError, testUid) {
       const emit = () => {
         if (!s.lobby || !s.members || !s.drinks) return;
         current = { members: s.members, drinks: s.drinks, foods: s.foods || [], messages: s.messages || [] };
-        cb({ ...s, ...current });
+        cb({ ...s, ...current, loaded: !!s.messages });
       };
       const stops = [
         onSnapshot(L(code), d => {

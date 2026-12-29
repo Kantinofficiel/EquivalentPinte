@@ -4,7 +4,7 @@ import {
   ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES, FOODS, sipTime, newId,
 } from './logic.js';
 import { CATS, CATALOG, search } from './catalog.js';
-import { $, h, fill, icon, avatar, toast, sheet, ask, shrink, pickPhoto } from './ui.js';
+import { $, h, fill, icon, avatar, toast, banner, sheet, ask, shrink, pickPhoto } from './ui.js';
 import { curves, bacNow, g2 } from './chart.js';
 import { gamesPane } from './games.js';
 import qrcode from './vendor-qrcode.js';
@@ -241,6 +241,7 @@ function enter(c) {
   focus = null;
   span = null;
   nodes = {};
+  missed = [];
   chatCount = 0;
   chatView = 'all';
   setHash(c);
@@ -262,6 +263,7 @@ function enter(c) {
     if (first || !$('lobby')) shell();
     remember();
     refresh();
+    notify();
   });
 }
 
@@ -344,6 +346,86 @@ function refresh() {
     if (tab === t && last > seen[t]) { seen[t] = last; savePrefs(); }
     $('tab-' + t).classList.toggle('new', last > seen[t]);
   }
+}
+
+// ---------- notifications ----------
+
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const canPush = () => 'Notification' in window && 'serviceWorker' in navigator && !IOS && !window.EP_PREVIEW;
+
+function goTo(m) {
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  if (!m.on) { chatView = 'all'; drawChatView(); openTab('chat'); return; }
+  openTab('feed');
+  threadSheet(m.on);
+}
+
+// Prévient pour chaque message du chat, et pour les commentaires sur mes verres ou là où j'ai déjà commenté.
+function notify() {
+  if (!data.loaded) return;
+  const me = data.members.find(m => m.id === store.uid), seen = prefs.seen[code];
+  if (!me || !seen) return;
+  const others = data.messages.filter(m => m.by !== store.uid);
+  // Première visite : on ne signale pas tout l'historique.
+  if (seen.note == null) { seen.note = Math.max(0, ...others.map(m => m.at)); savePrefs(); return; }
+  const mineToo = new Set([...both().filter(x => x.by === store.uid).map(x => x.id), ...data.messages.filter(m => m.on && m.by === store.uid).map(m => m.on)]);
+  const fresh = others.filter(m => m.at > seen.note);
+  if (!fresh.length) return;
+  seen.note = Math.max(...fresh.map(m => m.at));
+  savePrefs();
+  const away = document.hidden;
+  const list = fresh.filter(m => (!m.on || mineToo.has(m.on)) && (away || (m.on ? thread?.id !== m.on || !document.querySelector('dialog[open] .thread') : tab !== 'chat' || chatView !== 'all')));
+  if (!list.length) return;
+
+  const { m, title, text } = summary(list);
+  navigator.vibrate?.(60);
+  if (!away) { banner(avatar(who(m.by)), title, text, () => goTo(m)); return; }
+  // En arrière-plan : le bandeau attend le retour, le téléphone prévient s'il en a le droit.
+  missed.push(...list);
+  navigator.setAppBadge?.(missed.length).catch(() => {});
+  if (canPush() && Notification.permission === 'granted') navigator.serviceWorker.getRegistration().then(r => r?.showNotification(title, {
+    body: text, icon: 'icon-192.png', tag: code + (m.on || 'chat'), renotify: true, data: { code, on: m.on || null },
+  })).catch(() => {});
+}
+function summary(list) {
+  const m = list.at(-1), item = m.on && both().find(x => x.id === m.on);
+  return {
+    m,
+    title: list.length > 1 ? `${list.length} nouveaux messages` : !m.on ? nameOf(m.by) : `${nameOf(m.by)} a commenté ${item?.by === store.uid ? 'ton post' : 'aussi'}`,
+    text: (list.length > 1 ? nameOf(m.by) + ' : ' : '') + (m.text || '📷 Photo'),
+  };
+}
+let missed = [];
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  navigator.clearAppBadge?.().catch(() => {});
+  const list = missed;
+  missed = [];
+  if (!data || !list.length) return;
+  const { m, title, text } = summary(list);
+  if (m.on || tab !== 'chat') banner(avatar(who(m.by)), title, text, () => goTo(m));
+});
+navigator.serviceWorker?.addEventListener('message', e => {
+  const d = e.data;
+  if (d?.type === 'open' && data && d.code === code) goTo(d);
+});
+
+function askNotif() {
+  Notification.requestPermission().then(p => {
+    toast(p === 'granted' ? 'Notifications activées.' : 'Notifications refusées. Tu peux les réactiver dans les réglages du navigateur.');
+    if (data) { $('chat-list').memo = null; refresh(); }
+  });
+}
+
+function notifSheet() {
+  const p = canPush() ? Notification.permission : null;
+  const d = sheet('Notifications',
+    h('p', {}, 'Un bandeau s’affiche dans l’appli à chaque message, et quand quelqu’un commente ton verre ou répond là où tu as commenté.'),
+    IOS && h('p', { class: 'muted' }, 'Sur iPhone, tu ne peux pas être prévenu quand l’appli est en arrière-plan : un bandeau résume ce que tu as manqué quand tu y reviens.'),
+    p && h('p', { class: 'muted' }, 'Ton téléphone peut aussi te prévenir quand l’appli reste ouverte en arrière-plan. Une fois fermée, elle ne reçoit plus rien.'),
+    p === 'default' && h('button', { class: 'btn', onclick: () => { d.close(); askNotif(); } }, 'Activer sur ce téléphone'),
+    p === 'granted' && h('p', { class: 'note' }, 'Activées sur ce téléphone.'),
+    p === 'denied' && h('p', { class: 'note' }, 'Bloquées par le navigateur. Autorise-les dans les réglages du site.'));
 }
 
 // ---------- boire ----------
@@ -712,7 +794,9 @@ function drawChat() {
   }
   const near = innerHeight + scrollY > document.documentElement.scrollHeight - 160;
   const rows = chatMsgs();
-  fill($('chat-list'), rulesNote(), rows.length ? h('ul', { class: 'msgs' }, rows.map(bubble('chat'))) : h('p', { class: 'empty' }, 'Lance la discussion ou envoie la première photo.'));
+  fill($('chat-list'), rulesNote(),
+    canPush() && Notification.permission === 'default' && h('button', { class: 'btn ghost', onclick: askNotif }, '🔔 Me prévenir des nouveaux messages'),
+    rows.length ? h('ul', { class: 'msgs' }, rows.map(bubble('chat'))) : h('p', { class: 'empty' }, 'Lance la discussion ou envoie la première photo.'));
   if (rows.length > chatCount && (near || rows.at(-1).by === store.uid)) toBottom();
   chatCount = rows.length;
 }
@@ -744,8 +828,8 @@ function drawFeed() {
 function threadSheet(id) {
   const d = both().find(x => x.id === id);
   if (!d) return;
-  const list = h('div', {});
-  thread = () => { const cs = comments(id); fill(list, cs.length ? h('ul', { class: 'msgs' }, cs.map(bubble('thread' + id))) : h('p', { class: 'empty' }, 'Premier commentaire ?')); };
+  const list = h('div', { class: 'thread' });
+  thread = Object.assign(() => { const cs = comments(id); fill(list, cs.length ? h('ul', { class: 'msgs' }, cs.map(bubble('thread' + id))) : h('p', { class: 'empty' }, 'Premier commentaire ?')); }, { id });
   thread();
   sheet(nameOf(d.m), h('p', {}, d.name, h('small', {}, (isFood(d) ? SIZE[d.size] : spec(d)) + ' · ' + when(d.at))), list,
     composer({ id: 'cmt', hint: 'Ton commentaire', on: id, send: m => store.addMessage(code, m) }))
@@ -938,6 +1022,7 @@ function settingsSheet() {
   const d = sheet('Réglages',
     owner && h('button', { class: 'btn', onclick: () => { d.close(); editSheet(); } }, 'Modifier la soirée'),
     inside && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet(); } }, 'Mon profil'),
+    h('button', { class: 'btn ghost', onclick: () => { d.close(); notifSheet(); } }, 'Notifications'),
     h('button', { class: 'btn ghost', onclick: () => { d.close(); infoSheet(); } }, 'Comment ça marche'),
     inside && !owner && h('button', { class: 'btn ghost', onclick: () => {
       d.close();

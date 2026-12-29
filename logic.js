@@ -126,8 +126,9 @@ export const zoneOf = v => ZONES.findLast ? ZONES.findLast(z => v >= z.from) : [
 // Temps pour boire un verre, en heures : un shot d'un coup, sinon 6 min par EP, entre 5 et 45 min.
 export const sipTime = d => (d.vol <= 6 ? 1 : Math.min(45, Math.max(5, ep(d.vol, d.abv) * 6))) / 60;
 
+// turn : { at, burn } change la vitesse d'élimination à partir de cet instant (projections).
 // Points [temps, g/L] toutes les 5 min entre from et to. L'heure d'un verre est celle où on le commence.
-export function bacCurve(drinks, { k, burn }, from, to, foods = []) {
+export function bacCurve(drinks, { k, burn }, from, to, foods = [], turn = null) {
   const dt = STEP / 3600e3;
   const list = drinks.map(d => { const h = absorb(d.at, foods) + sipTime(d); return { at: d.at, end: d.at + h * 3600e3, rate: grams(d) / h }; }).filter(d => d.rate > 0);
   const t0 = Math.min(from, ...list.map(d => d.at));
@@ -145,7 +146,7 @@ export function bacCurve(drinks, { k, burn }, from, to, foods = []) {
       const a = Math.max(t, d.at), b = Math.min(t + STEP, d.end);
       if (b > a) g += d.rate * (b - a) / 3600e3;
     }
-    c = Math.max(0, c + g / k - burn * dt);
+    c = Math.max(0, c + g / k - (turn && t >= turn.at ? turn.burn : burn) * dt);
   }
 }
 

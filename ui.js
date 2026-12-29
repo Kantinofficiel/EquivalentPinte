@@ -64,7 +64,11 @@ export function sheet(title, ...kids) {
       h('button', { class: 'ic', type: 'button', 'aria-label': 'Fermer', onclick: () => d.close() }, icon('close'))),
     ...flat(kids)));
   d.addEventListener('click', e => { if (e.target === d) d.close(); });
-  d.addEventListener('close', () => d.remove());
+  d.addEventListener('close', () => {
+    // Le bandeau a pu être placé dans ce panneau : il doit lui survivre.
+    if (bannerEl && d.contains(bannerEl)) document.body.append(bannerEl);
+    d.remove();
+  });
   document.body.append(d);
   d.showModal();
   return d;
@@ -103,4 +107,20 @@ export function pickPhoto(run) {
   // Dans le panneau ouvert : le reste de la page est inerte pendant ce temps.
   (document.querySelector('dialog[open]') || document.body).append(i);
   i.click();
+}
+
+// Bandeau en haut de l'écran pour un nouveau message. Le toucher ouvre la conversation.
+let bannerTimer, bannerEl;
+export function banner(pic, title, text, run) {
+  const el = bannerEl ||= $('banner');
+  // Un panneau ouvert rend le reste de la page inerte : on se met dedans pour rester cliquable.
+  ([...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(el);
+  const hide = () => { el.classList.remove('on'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { try { el.hidePopover(); } catch {} }, 250); };
+  fill(el, h('button', { class: 'banner-in', onclick: () => { hide(); run(); } }, pic,
+    h('span', { class: 'grow' }, h('b', {}, title), h('small', {}, text))),
+    h('button', { class: 'ic', 'aria-label': 'Fermer la notification', onclick: hide }, icon('close')));
+  try { el.hidePopover(); el.showPopover(); } catch {}
+  requestAnimationFrame(() => el.classList.add('on'));
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(hide, 6000);
 }
