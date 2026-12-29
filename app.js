@@ -69,7 +69,7 @@ const onError = e => { console.error(e); toast(explain(e)); };
 const PEE = '🚽';
 
 let store;
-let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, thread = null, chatView = 'all';
+let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, span = null, thread = null, chatView = 'all';
 
 const invite = () => (window.EP_PREVIEW || location.href.split('#')[0]) + '#' + code;
 const setHash = c => { try { history.replaceState(null, '', location.href.split('#')[0] + (c ? '#' + c : '')); } catch {} };
@@ -239,6 +239,7 @@ function enter(c) {
   active = store.uid;
   tab = 'drink';
   focus = null;
+  span = null;
   nodes = {};
   chatCount = 0;
   chatView = 'all';
@@ -496,10 +497,7 @@ function drinkPane() {
   let cat = null, view = 'quick';
   const q = h('input', { id: 'q', type: 'search', autocomplete: 'off', enterkeyhint: 'search', placeholder: `Chercher parmi ${CATALOG.length} boissons`, 'aria-label': 'Chercher une boisson' });
   const out = h('div', { id: 'found' }), cats = h('div', { class: 'people cats' }), seg = h('div', { class: 'seg' });
-  const quick = h('div', {}, h('div', { id: 'again', class: 'people', hidden: true }), drinkGrid(),
-    h('div', { class: 'grid' },
-      h('button', { class: 'item eat', onclick: foodSheet }, h('span', { class: 'emo', 'aria-hidden': 'true' }, '🍽️'), h('b', { class: 'grow' }, 'J’ai mangé')),
-      h('button', { class: 'item eat', id: 'pee', onclick: pee }, h('span', { class: 'emo', 'aria-hidden': 'true' }, PEE), h('b', { class: 'grow' }, 'Pipi'), h('span', { class: 'val' }, h('b', { id: 'pee-n' }, '0')))));
+  const quick = h('div', {}, h('div', { id: 'again', class: 'people', hidden: true }), drinkGrid());
   const mix = h('div', { hidden: true }, h('div', { id: 'recipes' }), mixForms());
 
   const draw = () => {
@@ -521,7 +519,11 @@ function drinkPane() {
   q.addEventListener('input', draw);
   q.addEventListener('focus', () => { cats.hidden = false; });
   draw();
-  return [h('div', { class: 'searchbox' }, icon('search'), q), cats, seg, out, quick, mix];
+  // Sous le total, toujours visibles : pas besoin de descendre sous les boissons.
+  const quickActs = h('div', { class: 'grid acts' },
+    h('button', { class: 'item eat', id: 'pee', onclick: pee }, h('span', { class: 'emo', 'aria-hidden': 'true' }, PEE), h('b', { class: 'grow' }, 'Pipi'), h('span', { class: 'val' }, h('b', { id: 'pee-n' }, '0'))),
+    h('button', { class: 'item eat', id: 'ate', onclick: foodSheet }, h('span', { class: 'emo', 'aria-hidden': 'true' }, '🍽️'), h('b', { class: 'grow' }, 'J’ai mangé')));
+  return [quickActs, h('div', { class: 'searchbox' }, icon('search'), q), cats, seg, out, quick, mix];
 }
 
 function pickDrink(k) {
@@ -753,10 +755,10 @@ function threadSheet(id) {
 // ---------- courbes ----------
 
 function drawCurves() {
-  if (same($('pane-curve'), data.members, data.drinks, data.foods, data.lobby.start, focus, innerWidth, Math.floor(Date.now() / 60e3))) return;
+  if (same($('pane-curve'), data.members, data.drinks, data.foods, data.pees, data.lobby.start, focus, span, innerWidth, Math.floor(Date.now() / 60e3))) return;
   curves($('pane-curve'), {
-    members: data.members, drinks: data.drinks.filter(d => data.members.some(m => m.id === d.m)), foods: data.foods, start: data.lobby.start,
-    me: store.uid, focus, onFocus: id => { focus = id; drawCurves(); }, onProfile: () => profileSheet(),
+    members: data.members, drinks: data.drinks.filter(d => data.members.some(m => m.id === d.m)), foods: data.foods, pees: data.pees, start: data.lobby.start,
+    me: store.uid, focus, onFocus: id => { focus = id; drawCurves(); }, span, onSpan: v => { span = v; drawCurves(); }, onProfile: () => profileSheet(),
   });
 }
 setInterval(() => { if (data && tab === 'curve' && !document.hidden) drawCurves(); }, 60e3);

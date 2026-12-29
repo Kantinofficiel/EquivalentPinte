@@ -202,11 +202,26 @@ main>div>.searchbox{display:block}
 .cmt{background:var(--bg);border-radius:12px;padding:7px 12px;font-size:15px;overflow-wrap:anywhere}
 .tabs .new::after{content:"";position:absolute;top:6px;right:calc(50% - 20px);width:10px;height:10px;border-radius:50%;background:#f87171;border:2px solid #111827}
 
-.chartcard{padding:14px 12px}
+.chartcard{position:relative;padding:12px 10px}
+#pane-curve .seg button:first-child{flex:2}
+.hint{font-size:14px;color:var(--mut);text-align:center}
+.now{display:flex;align-items:center;gap:14px;padding:14px 16px}
+.now h2{font-size:18px;overflow-wrap:anywhere}
+.now em{font-style:normal;font-size:14px;color:var(--amb);margin-left:8px}
+.now .grow p{font-weight:600}
+.now-v{text-align:right;flex:none}
+.now-v b{display:block;font-size:42px;line-height:1;font-weight:800;color:var(--amb);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.avatar.mid{width:52px;height:52px;font-size:22px}
+.tip{position:absolute;top:18px;width:172px;background:#f8fafc;color:#0b0f19;border-radius:14px;padding:9px 12px;font-size:14px;line-height:1.35;pointer-events:none;box-shadow:0 6px 20px #0008}
+.tip p{display:flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums}
+.tip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tip .on{font-weight:700}
+.tip .key{width:10px;height:10px}
+.tip small{color:#475569;font-size:13px;line-height:1.35}
 .chart{display:block;width:auto;height:auto;max-width:100%;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .chart text{fill:var(--mut);font-size:13px;stroke:none}
 .chart line{stroke-width:1}
-.chart .grid-l{stroke:#26334a}
+.chart .grid-l{stroke:#2b3850}
 .chart .axis{stroke:#5a6b88}
 .chart .line{fill:none;stroke-linejoin:round;stroke-linecap:round}
 .chart .zone{fill:#ef4444;stroke:none}
@@ -220,8 +235,15 @@ details.card{padding-block:6px}
 .zones{display:grid;gap:9px;padding-bottom:10px}
 .zones li{display:flex;gap:12px}
 .zones b{flex:none;width:74px;color:var(--amb);font-weight:600}
+.chart .more{font-size:11px;fill:#f8fafc;font-weight:700}
+.chart .tag{font-size:12px;fill:#c3cede}
+.chart .tag.on{font-weight:700;fill:#f8fafc}
+.chart .tie{stroke-width:1.5}
+.chart .peak{fill:var(--card);stroke-width:2.5}
+.chart .peak-t{font-weight:700;fill:#f8fafc}
 .chart .meal{font-size:17px}
-.item.eat{background:none;border-style:dashed;border-color:#4a5a76}
+.item.eat{min-height:52px;padding-block:6px;background:var(--card2);border-color:#42526e}
+.item.eat:active{background:#33435f}
 .chart .cross{stroke:#c5d0e0}
 .chart .pt{stroke:var(--card);stroke-width:2}
 .key{width:14px;height:14px;border-radius:50%;flex:none}

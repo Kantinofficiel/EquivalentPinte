@@ -110,13 +110,14 @@ const absorb = (at, foods) => {
 export const STEP = 5 * 60e3;
 export const grams = d => d.vol * 10 * (d.abv / 100) * 0.8;
 
-// Repères d'état, en g/L, d'après le Manuel MSD. Ils varient beaucoup d'une personne à l'autre.
+// Repères d'état, en g/L, d'après le Manuel MSD, et un cours de médecine légale (Sétif) pour le palier 2. Ils varient beaucoup d'une personne à l'autre.
 export const ZONES = [
   { from: 0, emoji: '🌱', name: 'Sobre ou presque', text: 'peu d’effets ressentis' },
   { from: 0.2, emoji: '😌', name: 'Détendu, moins vif', text: 'légère somnolence, conduite déjà perturbée' },
   { from: 0.5, emoji: '🥴', name: 'Jugement altéré', text: 'gestes nettement moins précis' },
   { from: 1, emoji: '🤪', name: 'Ça titube', text: 'paroles confuses, plus d’inhibition, trous de mémoire' },
-  { from: 1.5, emoji: '😵', name: 'Confusion', text: 'désorienté, amorphe : ne le laissez pas seul' },
+  { from: 1.5, emoji: '😵', name: 'Confusion', text: 'réactions lentes, amorphe : gardez un œil dessus' },
+  { from: 2, emoji: '🤢', name: 'Nausées', text: 'désorienté, vomissements possibles : ne le laissez pas seul' },
   { from: 3, emoji: '🚑', name: 'Perte de conscience', text: 'fréquente à ce niveau : appelez le 15 ou le 112' },
   { from: 4, emoji: '☠️', name: 'Danger de mort', text: 'appelez le 15 ou le 112 tout de suite' },
 ];
@@ -135,6 +136,8 @@ export function bacCurve(drinks, { k, burn }, from, to, foods = []) {
   for (let t = t0; ; t += STEP) {
     // Le dernier point tombe entre deux pas : on interpole.
     if (t >= to) { out.push([to, t === to ? c : before + (c - before) * (to - (t - STEP)) / STEP]); return out; }
+    // De même pour le premier, quand la vue commence en cours de soirée.
+    if (t > from && !out.length) out.push([from, before + (c - before) * (from - (t - STEP)) / STEP]);
     if (t >= from) out.push([t, c]);
     before = c;
     let g = 0;
