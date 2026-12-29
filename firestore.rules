@@ -6,6 +6,11 @@ service cloud.firestore {
     function lobbyPath(code) { return /databases/$(database)/documents/lobbies/$(code); }
     function isOwner(code) { return get(lobbyPath(code)).data.owner == request.auth.uid; }
     function isMember(code) { return exists(/databases/$(database)/documents/lobbies/$(code)/members/$(request.auth.uid)); }
+    function member(code, id) { return get(/databases/$(database)/documents/lobbies/$(code)/members/$(id)).data; }
+    // Ce téléphone suit le profil « id » (repris depuis un autre téléphone).
+    function follows(code, id) { return member(code, request.auth.uid).get('of', '') == id; }
+    // Le participant « id » est une autre session de la même personne.
+    function samePerson(code, id) { return member(code, id).get('of', '') == request.auth.uid || follows(code, id) || follows(code, member(code, id).get('of', '-')); }
     function okName(s, max) { return s is string && s.size() > 0 && s.size() <= max; }
     function okTime(t) { return t is timestamp && t <= request.time + duration.value(10, 'm'); }
     function okLobby(d) {
@@ -19,8 +24,9 @@ service cloud.firestore {
         && (!('logo' in d) || (d.logo is bytes && d.logo.size() <= 60000));
     }
     function okMember(d) {
-      return d.keys().hasOnly(['name', 'by', 'at', 'sex', 'age', 'kg', 'lvl', 'pic'])
+      return d.keys().hasOnly(['name', 'by', 'at', 'sex', 'age', 'kg', 'lvl', 'pic', 'of'])
         && okName(d.name, 20)
+        && (!('of' in d) || okName(d.of, 40))
         && (!('sex' in d) || d.sex in ['h', 'f', 'x'])
         && (!('age' in d) || (d.age is int && d.age >= 18 && d.age <= 120))
         && (!('kg' in d) || (d.kg is number && d.kg >= 35 && d.kg <= 250))
@@ -52,8 +58,18 @@ service cloud.firestore {
           && okMember(request.resource.data);
         allow update: if signedIn()
           && resource.data.by == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sex', 'age', 'kg', 'lvl', 'pic'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sex', 'age', 'kg', 'lvl', 'pic', 'of'])
           && okMember(request.resource.data);
+        // Profil repris : le téléphone qui le suit peut le compléter.
+        allow update: if signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'sex', 'age', 'kg', 'lvl', 'pic'])
+          && okMember(request.resource.data)
+          && follows(code, id);
+        // Détacher un téléphone : la personne suivie, ou l'hôte.
+        allow update: if signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['of'])
+          && !('of' in request.resource.data)
+          && (isOwner(code) || member(code, resource.data.of).by == request.auth.uid);
         allow delete: if signedIn()
           && (resource.data.by == request.auth.uid || isOwner(code));
       }
@@ -74,11 +90,11 @@ service cloud.firestore {
           && okTime(request.resource.data.at);
         // Seule l'heure d'un verre peut être corrigée.
         allow update: if signedIn()
-          && resource.data.by == request.auth.uid
+          && (resource.data.by == request.auth.uid || samePerson(code, resource.data.m))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['at'])
           && okTime(request.resource.data.at);
         allow delete: if signedIn()
-          && (resource.data.by == request.auth.uid || isOwner(code));
+          && (resource.data.by == request.auth.uid || isOwner(code) || samePerson(code, resource.data.m));
       }
 
       match /foods/{id} {
@@ -93,11 +109,11 @@ service cloud.firestore {
           && request.resource.data['size'] in [1, 2]
           && okTime(request.resource.data.at);
         allow update: if signedIn()
-          && resource.data.by == request.auth.uid
+          && (resource.data.by == request.auth.uid || samePerson(code, resource.data.m))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['at'])
           && okTime(request.resource.data.at);
         allow delete: if signedIn()
-          && (resource.data.by == request.auth.uid || isOwner(code));
+          && (resource.data.by == request.auth.uid || isOwner(code) || samePerson(code, resource.data.m));
       }
 
       // Discussion, et commentaires d'un verre quand « on » contient son identifiant.

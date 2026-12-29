@@ -4,6 +4,7 @@ import { rnd, pick, shuffle, buzz, deck, gage, sober, setSober, sips, fine, lose
 import { VF, JAMAIS, POURRAIT, VERITES, ACTIONS, PREFERES, THEMES, MIMES, CHANTE, TROIS, PAIRES } from './games-words.js';
 import { MORE } from './games-more.js';
 import { CROWD } from './games-crowd.js';
+import { PARTY } from './games-party.js';
 
 const ROI = {
   A: ['Cascade', 'Tout le monde boit en même temps, chacun s’arrête après son voisin.'], 2: ['Toi', 'Tu désignes quelqu’un.'], 3: ['Moi', 'C’est pour toi.'],
@@ -408,7 +409,7 @@ const GAMES = [
   } },
 ];
 
-const ALL = [...GAMES, ...MORE, ...CROWD];
+const ALL = [...GAMES, ...MORE, ...PARTY, ...CROWD];
 const BIG = 'Grand groupe';
 const CATS = ['Hasard', 'Cartes', 'Défis', 'Ambiance', BIG];
 let cat = null;

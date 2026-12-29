@@ -336,7 +336,7 @@ body:has(#pane-chat:not([hidden])) #toast{bottom:calc(152px + env(safe-area-inse
 .crew .chip.dead{text-decoration:line-through;color:var(--mut);background:none;border:1px solid var(--line)}
 .games{display:grid;gap:18px}
 .games section{display:grid;gap:10px}
-.stage .big{font-size:38px;line-height:1.1}
+.stage .xl{font-size:clamp(28px,9.5vw,38px);line-height:1.1;overflow-wrap:anywhere;max-width:100%}
 .stage.stop{background:#7f1d1d}
 .emos{font-size:46px;line-height:1.2}
 .ink{font-size:44px!important;font-weight:800}
@@ -372,3 +372,61 @@ body:has(#pane-chat:not([hidden])) #toast{bottom:calc(152px + env(safe-area-inse
 .tap{height:38dvh;border-radius:20px;background:var(--card2);font-size:20px;font-weight:700;display:grid;place-items:center;align-content:center;gap:8px;touch-action:none;user-select:none;-webkit-user-select:none}
 .tap b{font-size:72px;color:var(--amb)}
 .teams .turn{border-color:var(--amb2)}
+.pees{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pees .btn{min-height:92px;padding:8px;display:grid;place-items:center;align-content:center;gap:6px}
+.pees span{font-size:30px;line-height:1}
+
+.goose{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.goose div{position:relative;aspect-ratio:1;border-radius:10px;background:var(--card);display:grid;place-items:center;font-size:20px}
+.goose .end{background:#14532d}
+.goose small{position:absolute;inset:auto 1px 1px;display:flex;flex-wrap:wrap;justify-content:center;gap:1px}
+.goose i{font-style:normal;font-size:12px;font-weight:700;line-height:17px;min-width:18px;padding:0 2px;border-radius:9px;background:#f8fafc;color:#0b0f19;text-align:center}
+.goose .now{background:var(--amb)}
+.straws{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 1px;min-height:180px;align-items:flex-start;background:var(--bg);border-radius:20px;padding:0 4px 16px}
+.straws button{width:44px;height:120px;padding:0;background:linear-gradient(90deg,transparent 15px,#fbbf24 15px 29px,transparent 29px);transition:height .25s}
+.straws .long{height:165px;opacity:.6}
+.straws .short{height:125px;background:linear-gradient(90deg,transparent 15px,#ef4444 15px 29px,transparent 29px)}
+.straws button:disabled:not(.long):not(.short){opacity:.35}
+.stage.slots{display:flex;justify-content:center;gap:10px}
+.slots span{width:82px;height:96px;display:grid;place-items:center;font-size:50px;background:#f8fafc;border-radius:16px}
+.boxes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.boxes.four-col{grid-template-columns:repeat(4,1fr)}
+.boxes button{height:84px;border-radius:16px;background:var(--card2);font-size:40px;line-height:1;touch-action:manipulation}
+.boxes button:disabled{background:var(--bg)}
+.boxes .up{background:var(--bg)}
+.boxes .ok{background:#14532d}
+.keep button{border-radius:20px;padding:4px;border:3px solid transparent}
+.keep [aria-pressed=true]{border-color:var(--amb)}
+.wide b{width:112px}
+.bingo{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.bingo button{min-height:92px;padding:4px;border-radius:10px;background:var(--card);font-size:12.5px;line-height:1.25;font-weight:600;overflow-wrap:anywhere;hyphens:auto}
+.bingo [aria-pressed=true]{background:var(--amb2);color:var(--on)}
+.hands small{display:block;font-weight:400}
+.poker .won small,.poker .lost small{color:inherit}
+.poker li{flex-wrap:wrap}
+.poker .mini-card{min-width:38px;padding:0 2px;font-size:16px}
+.draw{width:100%;height:min(320px,42dvh);border-radius:20px;background:var(--bg);touch-action:none;display:block}
+.inks{display:flex;align-items:center;gap:8px}
+.inks [aria-pressed]{width:44px;height:44px;border-radius:50%;background:var(--c);border:3px solid transparent;background-clip:padding-box}
+.inks [aria-pressed=true]{border-color:#fff}
+.inks .link{margin-left:auto}
+.gallows{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;background:var(--bg);border-radius:20px;padding:26px 10px}
+.gallows span{min-width:24px;height:36px;border-bottom:3px solid var(--mut);text-align:center;font-size:25px;font-weight:700;line-height:32px}
+.gallows .gap{border-color:transparent;min-width:12px}
+.keys{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.keys button{height:44px;border-radius:10px;background:var(--card2);font-weight:700}
+.keys .hit{background:#14532d}
+.keys .miss{opacity:.3}
+.odd{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.odd button{aspect-ratio:1;font-size:27px;line-height:1;padding:0;border-radius:10px;background:var(--card);touch-action:manipulation}
+.aim{position:relative;height:72px;border-radius:20px;background:linear-gradient(90deg,#7f1d1d,#78350f 35%,#15803d 46% 54%,#78350f 65%,#7f1d1d);overflow:hidden}
+.aim b{position:absolute;inset:0 auto 0 50%;width:2px;margin-left:-1px;background:#fff8}
+.aim i{position:absolute;inset:6px auto 6px 0;width:8px;margin-left:-4px;border-radius:4px;background:#fff}
+.tap.beat{background:var(--amb2)}
+.tap.beat b{color:var(--on)}
+.btn.good{background:#15803d;color:#fff;opacity:1}
+.flag{font-size:96px;line-height:1.1}
+.buzz{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.buzz button{height:110px;border-radius:20px;background:var(--c);color:#fff;font-size:20px;display:grid;place-items:center;align-content:center;gap:4px;touch-action:manipulation}
+.buzz b{font-size:20px}
+.buzz .on{box-shadow:0 0 0 5px #fff}

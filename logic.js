@@ -152,3 +152,50 @@ export function bacCurve(drinks, { k, burn }, from, to, foods = [], turn = null)
 
 // Sans accents ni majuscules, pour la recherche.
 export const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/œ/g, 'oe').replace(/[^a-z0-9.]+/g, ' ').trim();
+
+// ---------- une personne, plusieurs téléphones ----------
+// « of » sur un participant dit : ce téléphone suit le profil d'un autre participant. Ses verres et messages comptent pour lui.
+export function unite(raw, uid) {
+  const byId = new Map(raw.members.map(m => [m.id, m]));
+  const root = id => {
+    const seen = new Set();
+    let cur = id;
+    while (byId.has(byId.get(cur)?.of)) {
+      if (seen.has(cur)) return id;
+      seen.add(cur);
+      cur = byId.get(cur).of;
+    }
+    return cur;
+  };
+  const move = x => { const m = root(x.m); return m === x.m ? x : { ...x, m }; };
+  return {
+    ...raw,
+    self: root(uid),
+    members: raw.members.filter(m => root(m.id) === m.id).map(m => {
+      const links = raw.members.filter(x => x.id !== m.id && root(x.id) === m.id).map(x => x.id);
+      return links.length ? { ...m, links } : m;
+    }),
+    drinks: raw.drinks.map(move),
+    foods: raw.foods.map(move),
+    messages: raw.messages.map(x => { const by = root(x.by); return by === x.by ? x : { ...x, by, from: x.by }; }),
+  };
+}
+
+// Deux prénoms qui se ressemblent assez pour demander « c'est toi ? ».
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+export function alike(a, b) {
+  const x = plain(a), y = plain(b);
+  // Prénoms sans lettre latine (emoji, autre alphabet) : égalité stricte.
+  if (!x || !y) return a.trim() === b.trim();
+  if (x === y) return true;
+  const n = Math.min(x.length, y.length);
+  if (n >= 3 && (x.startsWith(y) || y.startsWith(x))) return true;
+  if (n < 4) return false;
+  let row = Array.from({ length: y.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= x.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= y.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (x[i - 1] !== y[j - 1]));
+    row = next;
+  }
+  return row[y.length] <= (n >= 7 ? 2 : 1);
+}

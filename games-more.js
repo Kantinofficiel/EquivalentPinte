@@ -222,7 +222,7 @@ export const MORE = [
     const next = deck(QUI), out = h('div', { class: 'stage' }, 'Tiens le téléphone sur ton front, écran vers les autres. Pose des questions, ils répondent par oui ou non. 90 secondes.'), btns = h('div', { class: 'row' });
     const start = () => {
       let n = 0;
-      const word = h('b', { class: 'big' }, next());
+      const word = h('b', { class: 'xl' }, next());
       fill(out, word, countdown(90, () => { fill(out, h('span', {}, 'Trouvés'), h('b', {}, n), h('p', {}, n ? (sober ? 'Bien joué !' : `Tu distribues ${sips(n)}.`) : 'Aucun : ' + lose(2))); steps(btns, ['Joueur suivant', start]); }));
       steps(btns, ['Trouvé', () => { n++; buzz(30); fill(word, next()); }], ['Passer', () => fill(word, next())]);
     };
@@ -231,7 +231,7 @@ export const MORE = [
   } },
   { cat: 'Ambiance', icon: '🅱️', name: 'Petit bac', sub: 'Une lettre, cinq thèmes', run() {
     const letter = deck([...'ABCDEFGHIJLMNOPRSTV']), out = h('div', { class: 'stage' }, 'À voix haute : le premier qui donne un mot pour chaque thème gagne la manche. 60 secondes.');
-    sheet('Petit bac', out, h('button', { class: 'btn', onclick: () => fill(out, h('b', { class: 'big' }, letter()), h('p', {}, shuffle(BAC).slice(0, 5).join(' · ')), countdown(60, () => out.append(h('p', {}, 'Temps écoulé. Thèmes sans réponse : ' + (sober ? 'un gage collectif.' : 'une gorgée chacun.'))))) }, 'Nouvelle lettre'));
+    sheet('Petit bac', out, h('button', { class: 'btn', onclick: () => fill(out, h('b', { class: 'xl' }, letter()), h('p', {}, shuffle(BAC).slice(0, 5).join(' · ')), countdown(60, () => out.append(h('p', {}, 'Temps écoulé. Thèmes sans réponse : ' + (sober ? 'un gage collectif.' : 'une gorgée chacun.'))))) }, 'Nouvelle lettre'));
   } },
   { cat: 'Ambiance', icon: '🤥', name: 'Deux vérités, un mensonge', sub: 'Trouvez l’intrus', min: 1, run(players) {
     const next = deck(MENSONGE), who = deck(players);

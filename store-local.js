@@ -1,5 +1,5 @@
 // Mode solo : tout reste dans ce navigateur. Même interface que store-firebase.js.
-import { newCode, newId } from './logic.js';
+import { newCode, newId, unite } from './logic.js';
 
 const KEY = 'ep2_local';
 let mem = {};
@@ -24,6 +24,9 @@ const tidy = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v != nu
 export async function open() {
   let uid = 'solo';
   try { uid = sessionStorage.getItem('ep2_uid') || uid; } catch {}
+  const view = l => unite({ lobby: l.lobby, members: list(l.members), drinks: list(l.drinks), foods: list(l.foods), messages: list(l.messages) }, uid);
+  // Un ajout pour mon profil suivi ailleurs se range sous ce téléphone.
+  const own = (l, m) => (m === view(l).self ? uid : m);
   return {
     live: false,
     uid,
@@ -41,10 +44,17 @@ export async function open() {
     async joinLobby(code, pseudo) {
       edit(code, l => { l.members[uid] ??= { name: pseudo, by: uid, at: Date.now() }; });
     },
+    async peek(code) {
+      const l = read()[code];
+      if (!l) throw new Error('not-found');
+      return { inside: !!l.members[uid], members: view(l).members };
+    },
+    async link(code, to, name) { edit(code, l => { l.members[uid] = { ...(l.members[uid] || { name, by: uid, at: Date.now() }), of: to }; }); },
+    unlink(code, id) { edit(code, l => { delete l.members[id].of; }); },
     watch(code, cb) {
       const f = () => {
         const l = read()[code];
-        cb(l ? { lobby: l.lobby, members: list(l.members), drinks: list(l.drinks), foods: list(l.foods), messages: list(l.messages), loaded: true } : { gone: true });
+        cb(l ? { ...view(l), loaded: true } : { gone: true });
       };
       subs.add(f);
       f();
@@ -58,23 +68,24 @@ export async function open() {
     setMember(code, id, change) { edit(code, l => { l.members[id] = tidy({ ...l.members[id], ...change }); }); },
     removeMember(code, id) {
       edit(code, l => {
-        delete l.members[id];
-        for (const [k, d] of Object.entries(l.drinks)) if (d.m === id) delete l.drinks[k];
-        for (const [k, f] of Object.entries(l.foods || {})) if (f.m === id) delete l.foods[k];
-        for (const [k, m] of Object.entries(l.messages || {})) if (m.by === id) { delete l.messages[k]; delete l.photos[k]; }
+        const v = view(l), out = new Set([id, ...(v.members.find(m => m.id === id)?.links || [])]);
+        for (const k of out) delete l.members[k];
+        for (const [k, d] of Object.entries(l.drinks)) if (out.has(d.m)) delete l.drinks[k];
+        for (const [k, f] of Object.entries(l.foods || {})) if (out.has(f.m)) delete l.foods[k];
+        for (const [k, m] of Object.entries(l.messages || {})) if (out.has(m.by)) { delete l.messages[k]; delete l.photos[k]; }
       });
     },
     // back : { id, at } pour remettre un verre supprimé à sa place.
     addDrink(code, m, d, back) {
       const id = back?.id || newId();
-      edit(code, l => { l.drinks[id] = { m, by: uid, name: d.name, vol: d.vol, abv: d.abv, at: back?.at || Date.now() }; });
+      edit(code, l => { l.drinks[id] = { m: own(l, m), by: uid, name: d.name, vol: d.vol, abv: d.abv, at: back?.at || Date.now() }; });
       return id;
     },
     setDrink(code, id, change) { edit(code, l => { Object.assign(l.drinks[id], change); }); },
     deleteDrink(code, id) { edit(code, l => { delete l.drinks[id]; }); },
     addFood(code, m, f, back) {
       const id = back?.id || newId();
-      edit(code, l => { (l.foods ??= {})[id] = { m, by: uid, name: f.name, size: f.size, icon: f.icon, at: back?.at || Date.now() }; });
+      edit(code, l => { (l.foods ??= {})[id] = { m: own(l, m), by: uid, name: f.name, size: f.size, icon: f.icon, at: back?.at || Date.now() }; });
       return id;
     },
     setFood(code, id, change) { edit(code, l => { Object.assign(l.foods[id], change); }); },

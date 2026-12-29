@@ -5,7 +5,7 @@ import {
   doc, collection, setDoc, updateDoc, deleteDoc, getDoc, getDocs, getDocFromServer, onSnapshot, writeBatch,
   query, orderBy, limit, deleteField, Timestamp, Bytes,
 } from './vendor-firebase.js';
-import { newCode } from './logic.js';
+import { newCode, unite } from './logic.js';
 
 const ms = t => (t?.toMillis ? t.toMillis() : 0);
 const rows = snap => snap.docs.map(d => ({ id: d.id, ...d.data(), at: ms(d.data().at) }));
@@ -47,7 +47,10 @@ export async function open(config, onError, testUid) {
   };
   const messageRefs = (code, m) => [sub(code, 'messages', m.id), ...(m.photo ? [sub(code, 'photos', m.id)] : [])];
 
-  let current = { members: [], drinks: [], foods: [], messages: [] };
+  // raw : ce que contient la base. current : les téléphones d'une même personne réunis.
+  let raw = { members: [], drinks: [], foods: [], messages: [] }, current = raw;
+  // Un ajout pour mon profil suivi ailleurs se range sous ce téléphone.
+  const own = m => (m === current.self ? uid : m);
 
   return {
     live: true,
@@ -71,7 +74,8 @@ export async function open(config, onError, testUid) {
       const s = { lobby: null, members: null, drinks: null, foods: null, messages: null };
       const emit = () => {
         if (!s.lobby || !s.members || !s.drinks) return;
-        current = { members: s.members, drinks: s.drinks, foods: s.foods || [], messages: s.messages || [] };
+        raw = { members: s.members, drinks: s.drinks, foods: s.foods || [], messages: s.messages || [] };
+        current = unite(raw, uid);
         cb({ ...s, ...current, loaded: !!s.messages });
       };
       const stops = [
@@ -90,6 +94,18 @@ export async function open(config, onError, testUid) {
       ];
       return () => stops.forEach(f => f());
     },
+    // Qui est déjà là, avant d'entrer.
+    async peek(code) {
+      if (!(await getDocFromServer(L(code))).exists()) throw new Error('not-found');
+      const members = rows(await getDocs(all(code, 'members'))).map(m => m.pic ? { ...m, pic: toUrl(m.pic) } : m);
+      return { inside: members.some(m => m.id === uid), members: unite({ members, drinks: [], foods: [], messages: [] }, uid).members };
+    },
+    async link(code, to, name) {
+      const ref = sub(code, 'members', uid);
+      if ((await getDocFromServer(ref)).exists()) await updateDoc(ref, { of: to });
+      else await setDoc(ref, { name, by: uid, at: now(), of: to });
+    },
+    unlink(code, id) { bg(updateDoc(sub(code, 'members', id), { of: deleteField() })); },
     addGuest(code, name) {
       const ref = doc(all(code, 'members'));
       bg(setDoc(ref, { name, by: uid, at: now() }));
@@ -97,23 +113,24 @@ export async function open(config, onError, testUid) {
     },
     setMember(code, id, change) { bg(updateDoc(sub(code, 'members', id), pack(change))); },
     removeMember(code, id) {
+      const out = [id, ...(current.members.find(m => m.id === id)?.links || [])], has = x => out.includes(x);
       bg(inBatches([
-        ...current.drinks.filter(d => d.m === id).map(d => sub(code, 'drinks', d.id)),
-        ...current.foods.filter(f => f.m === id).map(f => sub(code, 'foods', f.id)),
-        ...current.messages.filter(m => m.by === id).flatMap(m => messageRefs(code, m)),
-      ]).then(() => deleteDoc(sub(code, 'members', id))));
+        ...raw.drinks.filter(d => has(d.m)).map(d => sub(code, 'drinks', d.id)),
+        ...raw.foods.filter(f => has(f.m)).map(f => sub(code, 'foods', f.id)),
+        ...raw.messages.filter(m => has(m.by)).flatMap(m => messageRefs(code, m)),
+      ]).then(() => inBatches(out.map(x => sub(code, 'members', x)))));
     },
     // back : { id, at } pour remettre un verre supprimé à sa place.
     addDrink(code, m, d, back) {
       const ref = back ? sub(code, 'drinks', back.id) : doc(all(code, 'drinks'));
-      bg(setDoc(ref, { m, by: uid, name: d.name, vol: d.vol, abv: d.abv, at: back ? Timestamp.fromMillis(back.at) : now() }));
+      bg(setDoc(ref, { m: own(m), by: uid, name: d.name, vol: d.vol, abv: d.abv, at: back ? Timestamp.fromMillis(back.at) : now() }));
       return ref.id;
     },
     setDrink(code, id, { at }) { bg(updateDoc(sub(code, 'drinks', id), { at: Timestamp.fromMillis(at) })); },
     deleteDrink(code, id) { bg(deleteDoc(sub(code, 'drinks', id))); },
     addFood(code, m, f, back) {
       const ref = back ? sub(code, 'foods', back.id) : doc(all(code, 'foods'));
-      bg(setDoc(ref, { m, by: uid, name: f.name, size: f.size, icon: f.icon, at: back ? Timestamp.fromMillis(back.at) : now() }));
+      bg(setDoc(ref, { m: own(m), by: uid, name: f.name, size: f.size, icon: f.icon, at: back ? Timestamp.fromMillis(back.at) : now() }));
       return ref.id;
     },
     setFood(code, id, { at }) { bg(updateDoc(sub(code, 'foods', id), { at: Timestamp.fromMillis(at) })); },
@@ -137,7 +154,7 @@ export async function open(config, onError, testUid) {
         ...current.drinks.map(d => sub(code, 'drinks', d.id)),
         ...current.foods.map(f => sub(code, 'foods', f.id)),
         ...msgs.flatMap(m => messageRefs(code, m)),
-        ...current.members.map(m => sub(code, 'members', m.id)),
+        ...raw.members.map(m => sub(code, 'members', m.id)),
       ]);
       await deleteDoc(L(code));
     },

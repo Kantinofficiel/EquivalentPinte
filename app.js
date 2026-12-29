@@ -1,7 +1,7 @@
 import { firebaseConfig } from './config.js';
 import {
   DRINKS, RATIOS, TIERS, GAUGE_MAX, PURE_CL_PER_EP,
-  ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES, FOODS, sipTime, newId,
+  ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES, FOODS, sipTime, newId, alike,
 } from './logic.js';
 import { CATS, CATALOG, search } from './catalog.js';
 import { $, h, fill, icon, avatar, toast, banner, sheet, ask, shrink, pickPhoto } from './ui.js';
@@ -69,7 +69,7 @@ const onError = e => { console.error(e); toast(explain(e)); };
 const PEE = '🚽';
 
 let store;
-let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, span = null, thread = null, chatView = 'all';
+let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, span = null, thread = null, peeLog = null, chatView = 'all';
 
 const invite = () => (window.EP_PREVIEW || location.href.split('#')[0]) + '#' + code;
 const setHash = c => { try { history.replaceState(null, '', location.href.split('#')[0] + (c ? '#' + c : '')); } catch {} };
@@ -84,7 +84,9 @@ function keep(kind, id, sig, make) {
   m.set(id, { k, el });
   return el;
 }
-const mine = () => data.members.filter(m => m.by === store.uid);
+// Mon profil dans cette soirée : celui de ce téléphone, ou celui que j'ai repris.
+const selfId = () => data?.self ?? store.uid;
+const mine = () => data.members.filter(m => m.by === store.uid || m.id === selfId());
 const who = id => data.members.find(m => m.id === id) || { name: 'Parti' };
 const nameOf = id => data.members.find(m => m.id === id)?.name || 'Parti';
 const isOwner = () => data.lobby.owner === store.uid;
@@ -184,7 +186,7 @@ function home(prefill = '') {
     e.preventDefault();
     const c = readCode(codeIn.value);
     if (!c) { toast('Le code fait 6 lettres et chiffres.'); return codeIn.focus(); }
-    guard(e.target.querySelector('.btn'), async () => { await store.joinLobby(c, prefs.pseudo); enter(c); welcome(c); });
+    guard(e.target.querySelector('.btn'), () => arrive(c));
   } }, h('h2', {}, 'Rejoindre une soirée'),
     h('label', { for: 'code' }, 'Code de la soirée'), codeIn,
     h('button', { class: 'btn' + (prefill ? '' : ' ghost') }, 'Rejoindre'));
@@ -259,7 +261,7 @@ function enter(c) {
     }
     const first = !data;
     data = { ...d, foods: d.foods.filter(f => f.icon !== PEE), pees: d.foods.filter(f => f.icon === PEE), messages: [...d.messages].sort((a, b) => a.at - b.at) };
-    if (!mine().some(m => m.id === active)) active = mine()[0]?.id ?? null;
+    if (!mine().some(m => m.id === active)) active = (mine().find(m => m.id === selfId()) || mine()[0])?.id ?? null;
     if (first || !$('lobby')) shell();
     remember();
     refresh();
@@ -272,7 +274,7 @@ function remember() {
   const l = data.lobby;
   const x = {
     code, name: l.name, at: l.at, start: l.start, place: l.place, emoji: l.emoji, logo: l.logo,
-    n: data.members.length, total: sumEp(data.drinks), me: sumEp(data.drinks.filter(d => d.m === store.uid)),
+    n: data.members.length, total: sumEp(data.drinks), me: sumEp(data.drinks.filter(d => d.m === selfId())),
   };
   const old = prefs.lobbies.find(p => p.code === code);
   if (old && JSON.stringify(old) === JSON.stringify({ ...x })) return;
@@ -338,11 +340,12 @@ function refresh() {
   if (tab === 'curve') drawCurves();
   if (tab === 'rank') drawRank();
   if (thread) thread();
+  peeLog?.();
 
   // Point sur l'onglet quand quelqu'un d'autre a écrit depuis la dernière visite.
   const seen = prefs.seen[code] ||= { chat: 0, feed: 0 };
   for (const [t, rows] of [['chat', chatMsgs()], ['feed', data.messages.filter(m => m.on)]]) {
-    const last = Math.max(0, ...rows.filter(m => m.by !== store.uid).map(m => m.at));
+    const last = Math.max(0, ...rows.filter(m => m.by !== selfId()).map(m => m.at));
     if (tab === t && last > seen[t]) { seen[t] = last; savePrefs(); }
     $('tab-' + t).classList.toggle('new', last > seen[t]);
   }
@@ -363,16 +366,17 @@ function goTo(m) {
 // Prévient pour chaque message du chat, et pour les commentaires sur mes verres ou là où j'ai déjà commenté.
 function notify() {
   if (!data.loaded) return;
-  const me = data.members.find(m => m.id === store.uid), seen = prefs.seen[code];
+  const me = data.members.find(m => m.id === selfId()), seen = prefs.seen[code];
   if (!me || !seen) return;
-  const others = data.messages.filter(m => m.by !== store.uid);
+  const others = data.messages.filter(m => m.by !== selfId());
   // Première visite : on ne signale pas tout l'historique.
-  if (seen.note == null) { seen.note = Math.max(0, ...others.map(m => m.at)); savePrefs(); return; }
-  const mineToo = new Set([...both().filter(x => x.by === store.uid).map(x => x.id), ...data.messages.filter(m => m.on && m.by === store.uid).map(m => m.on)]);
-  const fresh = others.filter(m => m.at > seen.note);
+  // Mes messages comptent aussi : si je me détache d'un profil, ils ne reviennent pas en nouveautés.
+  const from = seen.note, last = Math.max(0, ...data.messages.map(m => m.at));
+  if (from == null || last > from) { seen.note = last; savePrefs(); }
+  if (from == null) return;
+  const mineToo = new Set([...both().filter(canEdit).map(x => x.id), ...data.messages.filter(m => m.on && m.by === selfId()).map(m => m.on)]);
+  const fresh = others.filter(m => m.at > from);
   if (!fresh.length) return;
-  seen.note = Math.max(...fresh.map(m => m.at));
-  savePrefs();
   const away = document.hidden;
   const list = fresh.filter(m => (!m.on || mineToo.has(m.on)) && (away || (m.on ? thread?.id !== m.on || !document.querySelector('dialog[open] .thread') : tab !== 'chat' || chatView !== 'all')));
   if (!list.length) return;
@@ -391,7 +395,7 @@ function summary(list) {
   const m = list.at(-1), item = m.on && both().find(x => x.id === m.on);
   return {
     m,
-    title: list.length > 1 ? `${list.length} nouveaux messages` : !m.on ? nameOf(m.by) : `${nameOf(m.by)} a commenté ${item?.by === store.uid ? 'ton post' : 'aussi'}`,
+    title: list.length > 1 ? `${list.length} nouveaux messages` : !m.on ? nameOf(m.by) : `${nameOf(m.by)} a commenté ${item && canEdit(item) ? 'ton post' : 'aussi'}`,
     text: (list.length > 1 ? nameOf(m.by) + ' : ' : '') + (m.text || '📷 Photo'),
   };
 }
@@ -441,7 +445,7 @@ function drawDrink() {
     $('meter').hidden = true;
   } else {
     $('meter').hidden = false;
-    const others = data.members.filter(m => m.by !== store.uid).sort((a, b) => a.at - b.at);
+    const others = data.members.filter(m => !me.includes(m)).sort((a, b) => a.at - b.at);
     fill($('people'),
       me.map(m => h('button', {
         class: 'chip', 'aria-pressed': String(m.id === active),
@@ -481,21 +485,22 @@ const peesOf = id => data.pees.filter(p => p.m === id).length;
 const isFood = x => x.size != null;
 const SIZE = { 1: 'Grignotage', 2: 'Repas' };
 
-const canDelete = d => d.by === store.uid || isOwner();
+const canEdit = d => d.by === store.uid || d.m === selfId();
+const canDelete = d => isOwner() || (d.m ? canEdit(d) : (d.from || d.by) === store.uid);
 const spec = d => `${fmt(d.vol)}\u00a0cl à ${fmt(d.abv)}\u00a0%`;
 function removeDrink(d) {
   const c = code;
   store.deleteDrink(c, d.id);
-  toast('Verre supprimé.', d.by === store.uid && { label: 'Annuler', run: () => store.addDrink(c, d.m, d, d) });
+  toast('Verre supprimé.', canEdit(d) && { label: 'Annuler', run: () => store.addDrink(c, d.m, d, d) });
 }
 function removeFood(f) {
   const c = code;
   store.deleteFood(c, f.id);
-  toast(f.icon === PEE ? 'Pipi supprimé.' : 'Repas supprimé.', f.by === store.uid && { label: 'Annuler', run: () => store.addFood(c, f.m, f, f) });
+  toast(f.icon === PEE ? 'Pipi supprimé.' : 'Repas supprimé.', canEdit(f) && { label: 'Annuler', run: () => store.addFood(c, f.m, f, f) });
 }
 const remove = x => isFood(x) ? removeFood(x) : removeDrink(x);
 const row = (d, del) => h('li', { class: 'item' },
-  del && d.by === store.uid ? h('button', { class: 'time', 'aria-label': `Changer l’heure, ${when(d.at)}`, onclick: () => timeSheet(d) }, when(d.at)) : h('time', {}, when(d.at)),
+  del && canEdit(d) ? h('button', { class: 'time', 'aria-label': `Changer l’heure, ${when(d.at)}`, onclick: () => timeSheet(d) }, when(d.at)) : h('time', {}, when(d.at)),
   h('span', { class: 'grow' }, h('b', {}, d.name), d.icon !== PEE && h('small', {}, isFood(d) ? SIZE[d.size] : spec(d))),
   isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
   del && canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')));
@@ -539,7 +544,20 @@ function eat(name, icon, size) {
   const c = code, id = store.addFood(c, active, { name, icon, size });
   toast(`${nameOf(active)} : ${name} ${icon}`, { label: 'Annuler', run: () => store.deleteFood(c, id) });
 }
-const pee = () => eat('Pipi', PEE, 1);
+const PEES = [['Petit pipi', '💧', 'Petit'], ['Pipi moyen', '💦', 'Moyen'], ['Gros pipi', '🌊', 'Gros']];
+function pee() {
+  if (!active) { toast('Rejoins d’abord la soirée.'); return; }
+  const id = active, log = h('div', { class: 'f' });
+  const draw = () => {
+    const list = data.pees.filter(p => p.m === id).sort((a, b) => b.at - a.at);
+    fill(log, list.length > 0 && [h('span', { class: 'lab' }, `Déjà ${list.length} ce soir`), h('ul', { class: 'list' }, list.map(p => row(p, true)))]);
+  };
+  const d = sheet('Pipi de ' + nameOf(id), h('div', { class: 'pees' }, PEES.map(([name, emo, label]) =>
+    h('button', { class: 'btn ghost', onclick: () => { d.close(); eat(name, PEE, 1); } }, h('span', { 'aria-hidden': 'true' }, emo), label))), log);
+  peeLog = draw;
+  d.addEventListener('close', () => { peeLog = null; });
+  draw();
+}
 function foodSheet() {
   let size = 2;
   const name = h('input', { id: 'food', maxlength: 40, autocomplete: 'off', placeholder: 'ex : tacos trois viandes' });
@@ -749,7 +767,7 @@ function photo(m) {
 }
 const dropMessage = m => ask('Supprimer ?', m.photo ? 'La photo disparaîtra pour tout le monde.' : 'Le message disparaîtra pour tout le monde.', 'Supprimer', () => store.deleteMessage(code, m.id, m.photo));
 
-const bubble = kind => m => keep(kind, m.id, [nameOf(m.by), who(m.by).pic?.length, m.text, m.photo, canDelete(m)], () => h('li', { class: 'msg' + (m.by === store.uid ? ' me' : '') },
+const bubble = kind => m => keep(kind, m.id, [nameOf(m.by), who(m.by).pic?.length, m.text, m.photo, canDelete(m)], () => h('li', { class: 'msg' + (m.by === selfId() ? ' me' : '') },
   h('div', { class: 'meta' }, avatar(who(m.by), 'mini'), h('small', {}, `${nameOf(m.by)} · ${when(m.at)}`),
     canDelete(m) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ce message', onclick: () => dropMessage(m) }, icon('trash'))),
   m.photo && photo(m),
@@ -765,7 +783,7 @@ function composer({ id, hint, cls = '', send, on }) {
     const text = input.value.trim().slice(0, 1000);
     if (!text && !pic) return;
     if (data.oldRules) return toast(OLD_RULES);
-    if (!data.members.some(m => m.id === store.uid)) return toast('Rejoins d’abord la soirée.');
+    if (!data.members.some(m => m.id === selfId())) return toast('Rejoins d’abord la soirée.');
     const msg = { text, photo: pic, on };
     input.value = '';
     pic = null;
@@ -797,7 +815,7 @@ function drawChat() {
   fill($('chat-list'), rulesNote(),
     canPush() && Notification.permission === 'default' && h('button', { class: 'btn ghost', onclick: askNotif }, '🔔 Me prévenir des nouveaux messages'),
     rows.length ? h('ul', { class: 'msgs' }, rows.map(bubble('chat'))) : h('p', { class: 'empty' }, 'Lance la discussion ou envoie la première photo.'));
-  if (rows.length > chatCount && (near || rows.at(-1).by === store.uid)) toBottom();
+  if (rows.length > chatCount && (near || rows.at(-1).by === selfId())) toBottom();
   chatCount = rows.length;
 }
 
@@ -842,7 +860,7 @@ function drawCurves() {
   if (same($('pane-curve'), data.members, data.drinks, data.foods, data.pees, data.lobby.start, focus, span, innerWidth, Math.floor(Date.now() / 60e3))) return;
   curves($('pane-curve'), {
     members: data.members, drinks: data.drinks.filter(d => data.members.some(m => m.id === d.m)), foods: data.foods, pees: data.pees, start: data.lobby.start,
-    me: store.uid, focus, onFocus: id => { focus = id; drawCurves(); }, span, onSpan: v => { span = v; drawCurves(); }, onProfile: () => profileSheet(),
+    me: selfId(), focus, onFocus: id => { focus = id; drawCurves(); }, span, onSpan: v => { span = v; drawCurves(); }, onProfile: () => profileSheet(),
   });
 }
 setInterval(() => { if (data && tab === 'curve' && !document.hidden) drawCurves(); }, 60e3);
@@ -853,18 +871,56 @@ addEventListener('resize', () => { if (data && tab === 'curve') drawCurves(); })
 const infos = m => [m.sex && m.sex !== 'x' && SEXES[m.sex], m.age && m.age + ' ans', m.kg && fmt(m.kg) + '\u00a0kg'].filter(Boolean).join(' · ');
 const levelOf = m => LEVELS.find(l => l.lvl === m.lvl);
 
+// ---------- reprendre son profil depuis un autre téléphone ----------
+
+// Avant d'entrer : quelqu'un porte déjà un nom proche ? C'est peut-être moi.
+async function arrive(c) {
+  const { inside, members } = await store.peek(c);
+  const join = async () => { await store.joinLobby(c, prefs.pseudo); enter(c); welcome(c); };
+  const near = inside ? [] : members.filter(m => alike(m.name, prefs.pseudo));
+  if (!near.length) return join();
+  const btn = document.querySelector('form .btn:disabled');
+  const d = sheet('C’est toi\u00a0?', h('p', {}, near.length > 1 ? 'Ces noms ressemblent au tien. Si l’un d’eux est toi, reprends son profil : ses verres et ses messages continuent ici.'
+    : `${near[0].name} est déjà dans la soirée. Si c’est toi, reprends ce profil : ses verres et ses messages continuent ici.`),
+    people(near, m => take(c, m).then(() => d.close()).catch(onLink)),
+    h('button', { class: 'btn ghost', onclick: e => { e.target.disabled = true; join().then(() => d.close()).catch(err => { e.target.disabled = false; onError(err); }); } }, 'Non, je suis quelqu’un d’autre'));
+  d.addEventListener('close', () => { if (btn) btn.disabled = false; });
+}
+const people = (list, run) => h('ul', { class: 'list' }, list.map(m => h('li', {}, h('button', { class: 'item', onclick: () => run(m) },
+  avatar(m), h('span', { class: 'grow' }, h('b', {}, m.name), h('small', {}, infos(m) || 'Oui, c’est moi')), icon('chev')))));
+const onLink = e => { if (String(e?.code || e).includes('permission-denied')) { console.warn(e); toast(OLD_RULES); } else onError(e); };
+
+async function take(c, m) {
+  await store.link(c, m.id, m.name);
+  const known = ['sex', 'age', 'kg', 'lvl', 'pic'], filled = known.some(k => m[k] != null);
+  // Le profil repris complète celui de ce téléphone, ou l'inverse s'il était vide.
+  if (filled) prefs.me = Object.fromEntries(known.map(k => [k, m[k] ?? prefs.me?.[k] ?? null]));
+  prefs.pseudo = m.name;
+  savePrefs();
+  if (code !== c) enter(c);
+  active = m.id;
+  if (data) refresh();
+  if (!filled && prefs.me) store.setMember(c, m.id, prefs.me);
+  toast(`Te revoilà, ${m.name}.`);
+}
+const takeSheet = m => ask(`Reprendre le profil de ${m.name}\u00a0?`, 'Tes verres et tes messages de ce soir rejoignent les siens. Tu pourras te détacher depuis sa fiche.', 'Oui, c’est moi', () => take(code, m).catch(onLink));
+function pickSheet() {
+  const d = sheet('Reprendre un profil', h('p', {}, 'Choisis-toi dans la liste. Tes verres et tes messages rejoindront ce profil.'),
+    people(data.members.filter(m => !mine().includes(m)), m => { d.close(); takeSheet(m); }));
+}
+
 // À l'entrée d'une soirée : profil connu, on l'envoie ; sinon on le demande une fois.
 function welcome(c, then) {
   if (prefs.me) {
-    try { store.setMember(c, store.uid, prefs.me); } catch (e) { onError(e); }
+    try { store.setMember(c, selfId(), prefs.me); } catch (e) { onError(e); }
     then?.();
   } else profileSheet({ first: true, then });
 }
 
 // Sans m : mon profil. Avec m : une personne que j'ai ajoutée.
 function profileSheet({ m, first, then } = {}) {
-  const c = code, self = !m || m.id === store.uid;
-  const p = self ? { name: (c && data?.members.find(x => x.id === store.uid)?.name) || prefs.pseudo, ...prefs.me } : m;
+  const c = code, self = !m || m.id === selfId();
+  const p = self ? { name: (c && data?.members.find(x => x.id === selfId())?.name) || prefs.pseudo, ...prefs.me } : m;
   let { pic = null, sex = null, lvl = null } = p;
   const name = h('input', { id: 'pr-name', maxlength: 20, autocomplete: 'off', value: p.name || '' });
   const age = h('input', { id: 'pr-age', inputmode: 'numeric', autocomplete: 'off', placeholder: 'ex : 28', value: p.age || '' });
@@ -890,7 +946,7 @@ function profileSheet({ m, first, then } = {}) {
     if (w != null && !(w >= 35 && w <= 250)) { toast('Indique un poids entre 35 et 250\u00a0kg.'); return kg.focus(); }
     const x = { sex, age: a, kg: w, lvl, pic };
     if (self) { prefs.me = x; prefs.pseudo = n; savePrefs(); }
-    try { if (c && (!self || !data || data.members.some(y => y.id === store.uid))) store.setMember(c, self ? store.uid : m.id, { name: n, ...x }); } catch (err) { onError(err); }
+    try { if (c && (!self || !data || data.members.some(y => y.id === selfId()))) store.setMember(c, self ? selfId() : m.id, { name: n, ...x }); } catch (err) { onError(err); }
     d.close();
     if (!c) home();
     else if (!first) toast('Profil enregistré.');
@@ -945,9 +1001,9 @@ function drawRank() {
         r.id === 'pee' && h('span', { class: 'muted' }, 'Total : ' + data.pees.length)),
       h('ol', { class: 'list', id: 'rank-list' }, rows.map(({ p, n }) => {
         const t = tierOf(p.ep), i = place(n), win = r.low ? !none(rows) : n > 0;
-        return h('li', {}, h('button', { class: 'item' + (p.id === store.uid ? ' me' : ''), onclick: () => memberSheet(p.id) },
+        return h('li', {}, h('button', { class: 'item' + (p.id === selfId() ? ' me' : ''), onclick: () => memberSheet(p.id) },
           h('span', { class: 'medal' }, (win && medals[i]) || i + 1), avatar(p),
-          h('span', { class: 'grow' }, h('b', {}, p.name, p.id === store.uid && h('em', {}, 'toi')),
+          h('span', { class: 'grow' }, h('b', {}, p.name, p.id === selfId() && h('em', {}, 'toi')),
             (r.id === 'ep' || r.id === 'wise') && h('small', {}, t.emoji + ' ' + t.title)),
           h('span', { class: 'val' }, h('b', {}, r.show(n)))));
       }))),
@@ -977,7 +1033,8 @@ function memberSheet(id) {
   if (!m) return;
   const rows = data.drinks.filter(d => d.m === id).sort((a, b) => b.at - a.at);
   const t = tierOf(totalOf(id)), l = levelOf(m), about = infos(m);
-  const guest = m.by === store.uid && m.id !== store.uid;
+  const own = mine().includes(m), self = id === selfId(), guest = own && !self;
+  const linked = self && id !== store.uid, others = (m.links || []).filter(x => x !== store.uid);
   const d = sheet(m.name,
     h('div', { class: 'cover-row' }, avatar(m, 'big'), h('div', { class: 'grow' },
       h('p', {}, h('b', {}, about || 'Profil non rempli')), l && h('p', {}, l.emoji + ' ' + l.title))),
@@ -987,10 +1044,14 @@ function memberSheet(id) {
       h('p', {}, h('b', {}, rows.length), h('small', {}, rows.length > 1 ? 'verres' : 'verre')),
       h('p', {}, h('b', {}, peesOf(id)), h('small', {}, peesOf(id) > 1 ? 'pipis' : 'pipi'))),
     h('p', { class: 'center' }, t.emoji + ' ' + t.title),
-    m.by === store.uid && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet({ m }); } }, 'Modifier le profil'),
+    own && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet({ m }); } }, 'Modifier le profil'),
+    !own && h('button', { class: 'btn ghost', onclick: () => { d.close(); takeSheet(m); } }, 'C’est moi, reprendre ce profil'),
+    m.links && h('p', { class: 'muted' }, `Profil suivi sur ${m.links.length + 1} téléphones.`),
+    linked && h('button', { class: 'btn ghost', onclick: () => { d.close(); store.unlink(code, store.uid); toast(`Ce téléphone ne suit plus ${m.name}.`); } }, 'Détacher ce téléphone'),
+    !linked && others.length > 0 && (own || isOwner()) && h('button', { class: 'btn ghost', onclick: () => { d.close(); others.forEach(x => store.unlink(code, x)); toast('Profil détaché des autres téléphones.'); } }, 'Détacher les autres téléphones'),
     journal(id).length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant.') :
       h('ul', { class: 'list' }, journal(id).map(x => row(x, false))),
-    m.id !== store.uid && (guest || isOwner()) && h('button', { class: 'btn ghost', onclick: () => {
+    !self && (guest || isOwner()) && h('button', { class: 'btn ghost', onclick: () => {
       d.close();
       ask(`Retirer ${m.name}\u00a0?`, 'Ses verres et ses messages seront supprimés de la soirée.', 'Retirer', () => store.removeMember(code, id));
     } }, 'Retirer de la soirée'));
@@ -1016,18 +1077,20 @@ function editSheet() {
 
 function settingsSheet() {
   const owner = isOwner();
-  const inside = data.members.some(m => m.id === store.uid);
+  const inside = data.members.some(m => m.id === selfId()), linked = selfId() !== store.uid;
   const c = code;
   const leave = () => { prefs.lobbies = prefs.lobbies.filter(l => l.code !== c); savePrefs(); home(); };
   const d = sheet('Réglages',
     owner && h('button', { class: 'btn', onclick: () => { d.close(); editSheet(); } }, 'Modifier la soirée'),
     inside && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet(); } }, 'Mon profil'),
+    !linked && data.members.some(m => !mine().includes(m)) && h('button', { class: 'btn ghost', onclick: () => { d.close(); pickSheet(); } }, 'Reprendre un profil existant'),
     h('button', { class: 'btn ghost', onclick: () => { d.close(); notifSheet(); } }, 'Notifications'),
     h('button', { class: 'btn ghost', onclick: () => { d.close(); infoSheet(); } }, 'Comment ça marche'),
     inside && !owner && h('button', { class: 'btn ghost', onclick: () => {
       d.close();
-      ask('Quitter la soirée\u00a0?', 'Tes verres, tes messages et les personnes que tu as ajoutées seront supprimés.', 'Quitter', () => {
-        mine().forEach(m => store.removeMember(c, m.id));
+      ask('Quitter la soirée\u00a0?', linked ? `Ce que tu as ajouté depuis ce téléphone sera supprimé. Le profil de ${nameOf(selfId())} reste dans la soirée.` : 'Tes verres, tes messages et les personnes que tu as ajoutées seront supprimés.', 'Quitter', () => {
+        // Un profil repris n'est pas à moi seul : je n'emporte que ce téléphone.
+        [store.uid, ...mine().filter(m => m.id !== selfId()).map(m => m.id)].forEach(id => store.removeMember(c, id));
         leave();
       });
     } }, 'Quitter la soirée'),

@@ -118,7 +118,7 @@ export const CROWD = [
         steps(btns, ['C’est parti', play]);
       };
       const play = () => {
-        const word = h('b', { class: 'big' }, pile.at(-1));
+        const word = h('b', { class: 'xl' }, pile.at(-1));
         const stop = () => { turn++; ready(); };
         fill(out, h('span', {}, RULE[round][0]), word, countdown(40, stop));
         steps(btns, ['Trouvé', () => {
@@ -195,7 +195,7 @@ export const CROWD = [
         const ask = () => {
           if (done === n) {
             fill(out, h('span', {}, q), h('b', {}, 'Combien de oui ?'), h('p', {}, `Chacun annonce un nombre de 0 à ${n}. Le plus loin perd.`));
-            return steps(btns, ['Révéler', () => { buzz(80); fill(out, h('span', {}, q), h('b', { class: 'big' }, `${yes} oui`), h('p', {}, `sur ${n}. Le plus loin : ${lose(2)}`)); steps(btns, ['Question suivante', start]); }]);
+            return steps(btns, ['Révéler', () => { buzz(80); fill(out, h('span', {}, q), h('b', { class: 'xl' }, `${yes} oui`), h('p', {}, `sur ${n}. Le plus loin : ${lose(2)}`)); steps(btns, ['Question suivante', start]); }]);
           }
           fill(out, h('span', {}, `Réponds en secret (${done + 1}/${n})`), h('b', {}, q));
           const say = v => () => {
@@ -268,7 +268,7 @@ export const CROWD = [
       t = setTimeout(() => {
         out.classList.add('stop');
         buzz([300, 80, 300, 80, 300]);
-        fill(out, h('b', { class: 'big' }, 'STOP !'), h('p', {}, 'Le dernier qui a bougé : ' + lose(1)));
+        fill(out, h('b', { class: 'xl' }, 'STOP !'), h('p', {}, 'Le dernier qui a bougé : ' + lose(1)));
         fill(btn, 'On redanse');
         btn.hidden = false;
       }, 8000 + rnd(22000));
