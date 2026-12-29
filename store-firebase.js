@@ -47,7 +47,7 @@ export async function open(config, onError, testUid) {
   };
   const messageRefs = (code, m) => [sub(code, 'messages', m.id), ...(m.photo ? [sub(code, 'photos', m.id)] : [])];
 
-  let current = { members: [], drinks: [], messages: [] };
+  let current = { members: [], drinks: [], foods: [], messages: [] };
 
   return {
     live: true,
@@ -68,11 +68,11 @@ export async function open(config, onError, testUid) {
         await setDoc(sub(code, 'members', uid), { name: pseudo, by: uid, at: now() });
     },
     watch(code, cb) {
-      const s = { lobby: null, members: null, drinks: null, messages: null };
+      const s = { lobby: null, members: null, drinks: null, foods: null, messages: null };
       const emit = () => {
         if (!s.lobby || !s.members || !s.drinks) return;
-        current = { members: s.members, drinks: s.drinks, messages: s.messages || [] };
-        cb({ ...s, messages: s.messages || [] });
+        current = { members: s.members, drinks: s.drinks, foods: s.foods || [], messages: s.messages || [] };
+        cb({ ...s, ...current });
       };
       const stops = [
         onSnapshot(L(code), d => {
@@ -84,6 +84,7 @@ export async function open(config, onError, testUid) {
         }, onError),
         onSnapshot(all(code, 'members'), q => { s.members = rows(q).map(m => m.pic ? { ...m, pic: toUrl(m.pic) } : m); emit(); }, onError),
         onSnapshot(all(code, 'drinks'), q => { s.drinks = rows(q); emit(); }, onError),
+        onSnapshot(all(code, 'foods'), q => { s.foods = rows(q); emit(); }, () => { s.oldRules = true; emit(); }),
         onSnapshot(query(all(code, 'messages'), orderBy('at', 'desc'), limit(500)), q => { s.messages = rows(q); emit(); },
           () => { s.oldRules = true; emit(); }),
       ];
@@ -98,6 +99,7 @@ export async function open(config, onError, testUid) {
     removeMember(code, id) {
       bg(inBatches([
         ...current.drinks.filter(d => d.m === id).map(d => sub(code, 'drinks', d.id)),
+        ...current.foods.filter(f => f.m === id).map(f => sub(code, 'foods', f.id)),
         ...current.messages.filter(m => m.by === id).flatMap(m => messageRefs(code, m)),
       ]).then(() => deleteDoc(sub(code, 'members', id))));
     },
@@ -109,6 +111,13 @@ export async function open(config, onError, testUid) {
     },
     setDrink(code, id, { at }) { bg(updateDoc(sub(code, 'drinks', id), { at: Timestamp.fromMillis(at) })); },
     deleteDrink(code, id) { bg(deleteDoc(sub(code, 'drinks', id))); },
+    addFood(code, m, f, back) {
+      const ref = back ? sub(code, 'foods', back.id) : doc(all(code, 'foods'));
+      bg(setDoc(ref, { m, by: uid, name: f.name, size: f.size, icon: f.icon, at: back ? Timestamp.fromMillis(back.at) : now() }));
+      return ref.id;
+    },
+    setFood(code, id, { at }) { bg(updateDoc(sub(code, 'foods', id), { at: Timestamp.fromMillis(at) })); },
+    deleteFood(code, id) { bg(deleteDoc(sub(code, 'foods', id))); },
     async addMessage(code, { text, on, photo }) {
       const ref = doc(all(code, 'messages')), at = now();
       const b = writeBatch(db);
@@ -126,6 +135,7 @@ export async function open(config, onError, testUid) {
       try { msgs = rows(await getDocs(all(code, 'messages'))); } catch {}
       await inBatches([
         ...current.drinks.map(d => sub(code, 'drinks', d.id)),
+        ...current.foods.map(f => sub(code, 'foods', f.id)),
         ...msgs.flatMap(m => messageRefs(code, m)),
         ...current.members.map(m => sub(code, 'members', m.id)),
       ]);

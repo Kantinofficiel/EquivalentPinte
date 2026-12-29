@@ -1,7 +1,7 @@
 import { firebaseConfig } from './config.js';
 import {
   DRINKS, RATIOS, TIERS, GAUGE_MAX, PURE_CL_PER_EP,
-  ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES,
+  ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES, FOODS,
 } from './logic.js';
 import { CATS, CATALOG, search } from './catalog.js';
 import { $, h, fill, icon, avatar, toast, sheet, ask, shrink, pickPhoto } from './ui.js';
@@ -345,7 +345,7 @@ function refresh() {
 // ---------- boire ----------
 
 function drawDrink() {
-  if (same($('pane-drink'), data.members, data.drinks, active)) return;
+  if (same($('pane-drink'), data.members, data.drinks, data.foods, active)) return;
   const me = mine();
   if (!me.length) {
     fill($('people'), h('p', { class: 'note grow' }, 'Tu ne fais plus partie de cette soirée.'),
@@ -379,12 +379,19 @@ function drawDrink() {
   const again = own.filter((d, i) => own.findIndex(x => x.name === d.name && x.vol === d.vol && x.abv === d.abv) === i).slice(0, 4);
   $('again').hidden = !again.length;
   fill($('again'), h('span', { class: 'muted' }, 'Refaire'), again.map(d => h('button', { class: 'chip', onclick: () => drink(d) }, d.name)));
+  const log = journal(active);
   fill($('mylog'), h('section', {},
-    h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, active ? 'Verres de ' + nameOf(active) : 'Verres'),
+    h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, active ? 'Journal de ' + nameOf(active) : 'Journal'),
       own.length > 0 && h('span', { class: 'muted' }, own.length + (own.length > 1 ? ' verres' : ' verre'))),
-    own.length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant. Santé\u00a0! 🥂') :
-      h('ul', { class: 'list' }, own.map(d => drinkRow(d, true)))));
+    log.length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant. Santé\u00a0! 🥂') :
+      h('ul', { class: 'list' }, log.map(d => row(d, true)))));
 }
+
+// Verres et repas mélangés, du plus récent au plus ancien. Un repas a une taille, un verre a un volume.
+const both = () => [...data.drinks, ...data.foods].sort((a, b) => b.at - a.at);
+const journal = id => both().filter(x => x.m === id);
+const isFood = x => x.size != null;
+const SIZE = { 1: 'Grignotage', 2: 'Repas' };
 
 const canDelete = d => d.by === store.uid || isOwner();
 const spec = d => `${fmt(d.vol)}\u00a0cl à ${fmt(d.abv)}\u00a0%`;
@@ -393,16 +400,22 @@ function removeDrink(d) {
   store.deleteDrink(c, d.id);
   toast('Verre supprimé.', d.by === store.uid && { label: 'Annuler', run: () => store.addDrink(c, d.m, d, d) });
 }
-const drinkRow = (d, del) => h('li', { class: 'item' },
+function removeFood(f) {
+  const c = code;
+  store.deleteFood(c, f.id);
+  toast('Repas supprimé.', f.by === store.uid && { label: 'Annuler', run: () => store.addFood(c, f.m, f, f) });
+}
+const remove = x => isFood(x) ? removeFood(x) : removeDrink(x);
+const row = (d, del) => h('li', { class: 'item' },
   del && d.by === store.uid ? h('button', { class: 'time', 'aria-label': `Changer l’heure, ${when(d.at)}`, onclick: () => timeSheet(d) }, when(d.at)) : h('time', {}, when(d.at)),
-  h('span', { class: 'grow' }, h('b', {}, d.name), h('small', {}, spec(d))),
-  h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
-  del && canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => removeDrink(d) }, icon('trash')));
+  h('span', { class: 'grow' }, h('b', {}, d.name), h('small', {}, isFood(d) ? SIZE[d.size] : spec(d))),
+  isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
+  del && canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')));
 
 // Un verre noté en retard fausse la courbe : on peut corriger son heure.
 function timeSheet(d) {
   const c = code;
-  const set = at => { store.setDrink(c, d.id, { at }); s.close(); toast('Heure corrigée : ' + when(at) + '.'); };
+  const set = at => { isFood(d) ? store.setFood(c, d.id, { at }) : store.setDrink(c, d.id, { at }); s.close(); toast('Heure corrigée : ' + when(at) + '.'); };
   const t = h('input', { id: 'at', type: 'time', value: new Date(d.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) });
   const s = sheet('À quelle heure\u00a0?', h('p', { class: 'muted' }, d.name),
     h('div', { class: 'grid' }, [[15, '15 min plus tôt'], [30, '30 min plus tôt'], [60, '1 h plus tôt'], [120, '2 h plus tôt']].map(([m, l]) =>
@@ -430,6 +443,30 @@ function drink(d) {
   return true;
 }
 
+function eat(name, icon, size) {
+  if (!active) { toast('Rejoins d’abord la soirée.'); return; }
+  if (data.oldRules) { toast(OLD_RULES); return; }
+  const c = code, id = store.addFood(c, active, { name, icon, size });
+  toast(`${nameOf(active)} : ${name} ${icon}`, { label: 'Annuler', run: () => store.deleteFood(c, id) });
+}
+function foodSheet() {
+  let size = 2;
+  const name = h('input', { id: 'food', maxlength: 40, autocomplete: 'off', placeholder: 'ex : tacos trois viandes' });
+  const seg = h('div', { class: 'seg' });
+  const draw = () => fill(seg, [1, 2].map(v => h('button', { type: 'button', 'aria-pressed': String(size === v), onclick: () => { size = v; draw(); } }, SIZE[v])));
+  draw();
+  const d = sheet('Qu’as-tu mangé\u00a0?',
+    h('div', { class: 'grid' }, FOODS.map(([i, n, s]) => h('button', { class: 'level', onclick: () => { d.close(); eat(n, i, s); } }, h('span', { 'aria-hidden': 'true' }, i), n))),
+    h('form', { onsubmit: e => {
+      e.preventDefault();
+      const n = clean(name.value, 40);
+      if (!n) return name.focus();
+      d.close();
+      eat(n, '🍴', size);
+    } }, h('label', { for: 'food' }, 'Autre chose'), name, seg, h('button', { class: 'btn' }, 'Ajouter')),
+    h('p', { class: 'muted' }, 'Manger ralentit la montée de l’alcool dans la courbe. Ça ne l’élimine pas plus vite.'));
+}
+
 const vols = (list, abv, run) => h('ul', { class: 'list' }, list.map(([f, vol]) => h('li', {},
   h('button', { type: 'button', class: 'item', onclick: () => run(f, vol) },
     h('span', { class: 'grow' }, h('b', {}, f), h('small', {}, fmt(vol) + '\u00a0cl')),
@@ -454,7 +491,8 @@ function drinkPane() {
   let cat = null, view = 'quick';
   const q = h('input', { id: 'q', type: 'search', autocomplete: 'off', enterkeyhint: 'search', placeholder: `Chercher parmi ${CATALOG.length} boissons`, 'aria-label': 'Chercher une boisson' });
   const out = h('div', { id: 'found' }), cats = h('div', { class: 'people cats' }), seg = h('div', { class: 'seg' });
-  const quick = h('div', {}, h('div', { id: 'again', class: 'people', hidden: true }), drinkGrid()), mix = h('div', { hidden: true }, h('div', { id: 'recipes' }), mixForms());
+  const quick = h('div', {}, h('div', { id: 'again', class: 'people', hidden: true }), drinkGrid(),
+    h('button', { class: 'item eat', onclick: foodSheet }, h('span', { class: 'emo', 'aria-hidden': 'true' }, '🍽️'), h('span', { class: 'grow' }, h('b', {}, 'J’ai mangé'), h('small', {}, 'Compte dans ta courbe')), icon('plus'))), mix = h('div', { hidden: true }, h('div', { id: 'recipes' }), mixForms());
 
   const draw = () => {
     const on = q.value.trim() || cat;
@@ -663,34 +701,34 @@ function drawChat() {
 // ---------- fil des verres ----------
 
 function drawFeed() {
-  if (same($('pane-feed'), data.drinks, data.members, data.messages.filter(m => m.on), data.oldRules)) return;
-  const rows = [...data.drinks].sort((a, b) => b.at - a.at).slice(0, 80);
+  if (same($('pane-feed'), data.drinks, data.foods, data.members, data.messages.filter(m => m.on), data.oldRules)) return;
+  const rows = both().slice(0, 80);
   fill($('pane-feed'), rulesNote(),
-    h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Fil des verres'),
-      rows.length > 0 && h('span', { class: 'muted' }, data.drinks.length + (data.drinks.length > 1 ? ' verres' : ' verre'))),
+    h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Fil de la soirée'),
+      data.drinks.length > 0 && h('span', { class: 'muted' }, data.drinks.length + (data.drinks.length > 1 ? ' verres' : ' verre'))),
     rows.length === 0 ? h('p', { class: 'empty' }, 'Personne n’a encore bu. Santé\u00a0! 🥂') :
       h('ul', { class: 'list' }, rows.map(d => {
         const cs = comments(d.id);
         return keep('feed', d.id, [d, nameOf(d.m), who(d.m).pic?.length, cs.map(c => [c, nameOf(c.by)])], () => h('li', { class: 'card post' },
           h('div', { class: 'post-top' },
             avatar(who(d.m)), h('span', { class: 'grow' }, h('b', {}, nameOf(d.m)), h('small', {}, when(d.at))),
-            h('span', { class: 'val' }, '+', h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP')),
-          h('p', {}, d.name, h('small', {}, spec(d))),
+            isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, '+', h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP')),
+          h('p', {}, d.name, h('small', {}, isFood(d) ? SIZE[d.size] : spec(d))),
           cs.filter(c => c.photo).slice(-1).map(photo),
           cs.slice(-2).map(c => h('p', { class: 'cmt' }, h('b', {}, nameOf(c.by)), ' ', c.text || '📷 photo')),
           h('div', { class: 'post-act' },
             h('button', { class: 'link', onclick: () => threadSheet(d.id) }, icon('chat'), cs.length ? `${cs.length} commentaire${cs.length > 1 ? 's' : ''}` : 'Commenter'),
-            canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => removeDrink(d) }, icon('trash')))));
+            canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')))));
       })));
 }
 
 function threadSheet(id) {
-  const d = data.drinks.find(x => x.id === id);
+  const d = both().find(x => x.id === id);
   if (!d) return;
   const list = h('div', {});
   thread = () => { const cs = comments(id); fill(list, cs.length ? h('ul', { class: 'msgs' }, cs.map(bubble('thread' + id))) : h('p', { class: 'empty' }, 'Premier commentaire ?')); };
   thread();
-  sheet(nameOf(d.m), h('p', {}, d.name, h('small', {}, spec(d) + ' · ' + when(d.at))), list,
+  sheet(nameOf(d.m), h('p', {}, d.name, h('small', {}, (isFood(d) ? SIZE[d.size] : spec(d)) + ' · ' + when(d.at))), list,
     composer({ id: 'cmt', hint: 'Ton commentaire', on: id, send: m => store.addMessage(code, m) }))
     .addEventListener('close', () => { thread = null; });
 }
@@ -698,9 +736,9 @@ function threadSheet(id) {
 // ---------- courbes ----------
 
 function drawCurves() {
-  if (same($('pane-curve'), data.members, data.drinks, data.lobby.start, focus, innerWidth, Math.floor(Date.now() / 60e3))) return;
+  if (same($('pane-curve'), data.members, data.drinks, data.foods, data.lobby.start, focus, innerWidth, Math.floor(Date.now() / 60e3))) return;
   curves($('pane-curve'), {
-    members: data.members, drinks: data.drinks.filter(d => data.members.some(m => m.id === d.m)), start: data.lobby.start,
+    members: data.members, drinks: data.drinks.filter(d => data.members.some(m => m.id === d.m)), foods: data.foods, start: data.lobby.start,
     me: store.uid, focus, onFocus: id => { focus = id; drawCurves(); }, onProfile: () => profileSheet(),
   });
 }
@@ -806,12 +844,12 @@ function memberSheet(id) {
       h('p', {}, h('b', {}, about || 'Profil non rempli')), l && h('p', {}, l.emoji + ' ' + l.title))),
     h('div', { class: 'stats' },
       h('p', {}, h('b', {}, fmt1(totalOf(id))), h('small', {}, 'EP')),
-      h('p', {}, h('b', {}, bacNow(m, rows).toFixed(2).replace('.', ',')), h('small', {}, 'g/L estimés')),
+      h('p', {}, h('b', {}, bacNow(m, rows, data.foods.filter(f => f.m === id)).toFixed(2).replace('.', ',')), h('small', {}, 'g/L estimés')),
       h('p', {}, h('b', {}, rows.length), h('small', {}, rows.length > 1 ? 'verres' : 'verre'))),
     h('p', { class: 'center' }, t.emoji + ' ' + t.title),
     m.by === store.uid && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet({ m }); } }, 'Modifier le profil'),
-    rows.length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant.') :
-      h('ul', { class: 'list' }, rows.map(x => drinkRow(x, false))),
+    journal(id).length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant.') :
+      h('ul', { class: 'list' }, journal(id).map(x => row(x, false))),
     m.id !== store.uid && (guest || isOwner()) && h('button', { class: 'btn ghost', onclick: () => {
       d.close();
       ask(`Retirer ${m.name}\u00a0?`, 'Ses verres et ses messages seront supprimés de la soirée.', 'Retirer', () => store.removeMember(code, id));

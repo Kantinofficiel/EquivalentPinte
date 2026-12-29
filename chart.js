@@ -9,13 +9,13 @@ const g2 = n => n.toFixed(2).replace('.', ',');
 const hm = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 // Taux actuel d'une personne, pour sa fiche.
-export function bacNow(m, drinks) {
+export function bacNow(m, drinks, foods) {
   if (!drinks.length) return 0;
   const now = Date.now();
-  return bacCurve(drinks, bodyOf(m), Math.min(now, ...drinks.map(d => d.at)), now).at(-1)[1];
+  return bacCurve(drinks, bodyOf(m), Math.min(now, ...drinks.map(d => d.at)), now, foods).at(-1)[1];
 }
 
-export function curves(box, { members, drinks, start, me, focus, onFocus, onProfile }) {
+export function curves(box, { members, drinks, foods, start, me, focus, onFocus, onProfile }) {
   const now = Date.now();
   if (!drinks.length) {
     fill(box, h('p', { class: 'empty' }, 'Les courbes apparaîtront au premier verre.'));
@@ -27,19 +27,21 @@ export function curves(box, { members, drinks, start, me, focus, onFocus, onProf
   const people = [...members].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
   const run = to => people.map((m, i) => ({
     m, color: COLORS[i] || REST, mine: m.id === me,
-    pts: bacCurve(drinks.filter(d => d.m === m.id), bodyOf(m), from, to),
+    pts: bacCurve(drinks.filter(d => d.m === m.id), bodyOf(m), from, to, foods.filter(f => f.m === m.id)),
   }));
-  let to = Math.max(now, from + 30 * 60e3);
+  // stop : fin des courbes. L'axe, lui, couvre au moins 30 min, sans rien prédire.
+  let stop = Math.max(now, from);
   let series;
   if (now - last > 3600e3) {
     // Soirée passée : on s'arrête quand tout le monde est revenu à zéro.
     series = run(Math.min(now, last + 40 * 3600e3));
     let end = last;
     for (const s of series) for (const [t, v] of s.pts) if (v > 0 && t > end) end = t;
-    to = Math.min(to, end + 2 * STEP);
+    stop = Math.min(stop, end + 2 * STEP);
   }
-  series = run(to);
-  const past = to < now - 10 * 60e3;
+  series = run(stop);
+  const past = stop < now - 10 * 60e3;
+  const to = Math.max(stop, from + 30 * 60e3);
 
   const W = Math.max(280, box.clientWidth - 24), H = 270, L = 38, R = 10, T = 14, B = 28;
   const top = Math.max(0.5, ...series.flatMap(s => s.pts.map(p => p[1])));
@@ -68,6 +70,9 @@ export function curves(box, { members, drinks, start, me, focus, onFocus, onProf
       class: 'line', stroke: s.color, 'stroke-width': s.m.id === strong ? 3.5 : 2, opacity: off ? 0.3 : 1,
     }));
   }
+  // Repas de la personne choisie (ou les miens), en haut du graphique.
+  for (const f of foods.filter(f => f.m === (strong || me) && f.at >= from && f.at <= stop))
+    el.append(svg('text', { x: Math.min(W - 14, Math.max(L + 10, X(f.at))), y: T + 6, 'text-anchor': 'middle', class: 'meal' }, f.icon));
   const cross = svg('line', { y1: T, y2: H - B, class: 'cross', visibility: 'hidden' });
   const dots = series.map(s => svg('circle', { r: 4.5, fill: s.color, class: 'pt', visibility: 'hidden' }));
   el.append(cross, ...dots);
@@ -75,9 +80,9 @@ export function curves(box, { members, drinks, start, me, focus, onFocus, onProf
   const head = h('p', { class: 'muted', 'aria-live': 'off' });
   const list = h('ul', { class: 'list' });
   const show = t => {
-    const at = t ?? to;
-    const val = s => { const p = s.pts; return p[Math.min(p.length - 1, Math.max(0, Math.round((at - from) / STEP)))] || p[p.length - 1]; };
-    fill(head, t == null ? (past ? `Fin de soirée, ${hm(to)}` : `Maintenant, ${hm(to)}`) : `À ${hm(at)}`);
+    const at = t ?? stop;
+    const val = s => { const p = s.pts; return p[Math.min(p.length - 1, Math.max(0, at >= stop ? p.length - 1 : Math.round((at - from) / STEP)))] || p[p.length - 1]; };
+    fill(head, t == null ? (past ? `Fin de soirée, ${hm(stop)}` : `Maintenant, ${hm(stop)}`) : `À ${hm(at)}`);
     cross.setAttribute('visibility', t == null ? 'hidden' : 'visible');
     cross.setAttribute('x1', X(at)); cross.setAttribute('x2', X(at));
     series.forEach((s, i) => {
@@ -97,7 +102,7 @@ export function curves(box, { members, drinks, start, me, focus, onFocus, onProf
   const move = e => {
     const r = el.getBoundingClientRect();
     const t = from + ((e.clientX - r.left) * W / r.width - L) / (W - L - R) * (to - from);
-    show(Math.min(to, Math.max(from, t)));
+    show(Math.min(stop, Math.max(from, t)));
   };
   el.addEventListener('pointerdown', move);
   el.addEventListener('pointermove', move);

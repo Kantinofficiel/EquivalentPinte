@@ -97,13 +97,23 @@ export function bodyOf({ sex, age, kg, lvl } = {}) {
   return { k: r * w * (sex === 'h' ? old : (1 + old) / 2), burn: (LEVELS.find(x => x.lvl === lvl) || LEVELS[1]).burn };
 }
 const ABSORB_H = 0.75;         // montée sur 45 min, entre à jeun (30) et après un repas (60)
+
+export const FOODS = [
+  ['🥜', 'Apéro, chips', 1], ['🧀', 'Planche', 1], ['🍟', 'Frites', 1], ['🥗', 'Salade', 1], ['🍰', 'Dessert', 1], ['🥪', 'Sandwich', 2],
+  ['🍕', 'Pizza', 2], ['🍔', 'Burger', 2], ['🥙', 'Kebab', 2], ['🍝', 'Pâtes', 2], ['🫕', 'Raclette, fondue', 2], ['🍽️', 'Repas complet', 2],
+];
+// Manger dans les 3 h avant un verre (ou juste après) étale son absorption. Ça n'élimine rien.
+const absorb = (at, foods) => {
+  const size = Math.max(0, ...foods.filter(f => f.at > at - 3 * 3600e3 && f.at < at + 30 * 60e3).map(f => f.size));
+  return size === 2 ? 1 : size === 1 ? 0.85 : ABSORB_H;
+};
 export const STEP = 5 * 60e3;
 export const grams = d => d.vol * 10 * (d.abv / 100) * 0.8;
 
 // Points [temps, g/L] toutes les 5 min entre from et to.
-export function bacCurve(drinks, { k, burn }, from, to) {
+export function bacCurve(drinks, { k, burn }, from, to, foods = []) {
   const dt = STEP / 3600e3;
-  const list = drinks.map(d => ({ at: d.at, rate: grams(d) / ABSORB_H })).filter(d => d.rate > 0);
+  const list = drinks.map(d => { const h = absorb(d.at, foods); return { at: d.at, end: d.at + h * 3600e3, rate: grams(d) / h }; }).filter(d => d.rate > 0);
   const t0 = Math.min(from, ...list.map(d => d.at));
   let c = 0, before = 0;
   const out = [];
@@ -114,7 +124,7 @@ export function bacCurve(drinks, { k, burn }, from, to) {
     before = c;
     let g = 0;
     for (const d of list) {
-      const a = Math.max(t, d.at), b = Math.min(t + STEP, d.at + ABSORB_H * 3600e3);
+      const a = Math.max(t, d.at), b = Math.min(t + STEP, d.end);
       if (b > a) g += d.rate * (b - a) / 3600e3;
     }
     c = Math.max(0, c + g / k - burn * dt);

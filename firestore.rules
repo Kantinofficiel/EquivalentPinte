@@ -81,6 +81,25 @@ service cloud.firestore {
           && (resource.data.by == request.auth.uid || isOwner(code));
       }
 
+      match /foods/{id} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['m', 'by', 'name', 'size', 'icon', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.m is string
+          && get(/databases/$(database)/documents/lobbies/$(code)/members/$(request.resource.data.m)).data.by == request.auth.uid
+          && okName(request.resource.data.name, 40)
+          && okName(request.resource.data.icon, 12)
+          && request.resource.data.size in [1, 2]
+          && okTime(request.resource.data.at);
+        allow update: if signedIn()
+          && resource.data.by == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['at'])
+          && okTime(request.resource.data.at);
+        allow delete: if signedIn()
+          && (resource.data.by == request.auth.uid || isOwner(code));
+      }
+
       // Discussion, et commentaires d'un verre quand « on » contient son identifiant.
       match /messages/{id} {
         allow read: if signedIn();

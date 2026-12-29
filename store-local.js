@@ -32,7 +32,7 @@ export async function open() {
       db[code] = {
         lobby: { ...tidy(info), owner: uid, at: now },
         members: { [uid]: { name: pseudo, by: uid, at: now } },
-        drinks: {}, messages: {}, photos: {},
+        drinks: {}, foods: {}, messages: {}, photos: {},
       };
       write(db);
       return code;
@@ -44,7 +44,7 @@ export async function open() {
     watch(code, cb) {
       const f = () => {
         const l = read()[code];
-        cb(l ? { lobby: l.lobby, members: list(l.members), drinks: list(l.drinks), messages: list(l.messages) } : { gone: true });
+        cb(l ? { lobby: l.lobby, members: list(l.members), drinks: list(l.drinks), foods: list(l.foods), messages: list(l.messages) } : { gone: true });
       };
       subs.add(f);
       f();
@@ -60,6 +60,7 @@ export async function open() {
       edit(code, l => {
         delete l.members[id];
         for (const [k, d] of Object.entries(l.drinks)) if (d.m === id) delete l.drinks[k];
+        for (const [k, f] of Object.entries(l.foods || {})) if (f.m === id) delete l.foods[k];
         for (const [k, m] of Object.entries(l.messages || {})) if (m.by === id) { delete l.messages[k]; delete l.photos[k]; }
       });
     },
@@ -71,6 +72,13 @@ export async function open() {
     },
     setDrink(code, id, change) { edit(code, l => { Object.assign(l.drinks[id], change); }); },
     deleteDrink(code, id) { edit(code, l => { delete l.drinks[id]; }); },
+    addFood(code, m, f, back) {
+      const id = back?.id || newId();
+      edit(code, l => { (l.foods ??= {})[id] = { m, by: uid, name: f.name, size: f.size, icon: f.icon, at: back?.at || Date.now() }; });
+      return id;
+    },
+    setFood(code, id, change) { edit(code, l => { Object.assign(l.foods[id], change); }); },
+    deleteFood(code, id) { edit(code, l => { delete l.foods[id]; }); },
     async addMessage(code, { text, on, photo }) {
       const id = newId();
       edit(code, l => {
