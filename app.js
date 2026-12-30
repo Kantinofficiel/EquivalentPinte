@@ -7,6 +7,8 @@ import { CATS, CATALOG, search } from './catalog.js';
 import { $, h, fill, icon, avatar, toast, banner, sheet, ask, shrink, pickPhoto } from './ui.js';
 import { curves, bacNow, bacPeak, g2 } from './chart.js';
 import { gamesPane } from './games.js';
+import { duelUI, readDuels, verdict } from './duels.js';
+import { mapUI, readGeo, stopsOf, stopRows, walked, km } from './map.js';
 import qrcode from './vendor-qrcode.js';
 
 const PREFS = 'ep2_prefs';
@@ -69,7 +71,7 @@ const onError = e => { console.error(e); toast(explain(e)); };
 const PEE = '🚽', PUKE = '🤮';
 
 let store;
-let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, span = null, thread = null, peeLog = null, chatView = 'all';
+let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, span = null, only = [], thread = null, peeLog = null, chatView = 'all';
 
 const invite = () => (window.EP_PREVIEW || location.href.split('#')[0]) + '#' + code;
 const setHash = c => { try { history.replaceState(null, '', location.href.split('#')[0] + (c ? '#' + c : '')); } catch {} };
@@ -102,6 +104,8 @@ const lasted = l => {
   const min = Math.floor(l.end / 60e3) - Math.floor(startOf(l) / 60e3);
   return min > 0 ? (min >= 60 ? `${Math.floor(min / 60)}\u00a0h${min % 60 ? '\u00a0' + String(min % 60).padStart(2, '0') : ''}` : `${min}\u00a0min`) : null;
 };
+// Date et heure locales, au format d'un champ datetime-local.
+const local = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const day = t => new Date(t).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' });
 const hour = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
@@ -113,7 +117,6 @@ const mapUrl = l => 'https://www.google.com/maps/search/?api=1&query=' + encodeU
 const EMOJIS = ['🍻', '🎉', '🎂', '🏠', '⛷️', '🏖️', '🎄', '⚽', '🎶', '🥳'];
 function lobbyFields(l = {}) {
   let pic = l.logo || null, emoji = l.emoji || (pic ? null : '🍻'), geo = l.lat != null ? { lat: l.lat, lng: l.lng } : null;
-  const local = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
   const name = h('input', { id: 'party', maxlength: 40, autocomplete: 'off', placeholder: 'ex : Nouvel An chez Alex', value: l.name || '' });
   const start = h('input', { id: 'start', type: 'datetime-local', value: local(startOf(l) || Date.now()) });
   const place = h('input', { id: 'place', maxlength: 100, autocomplete: 'off', placeholder: 'Adresse ou nom du lieu', value: l.place || '' });
@@ -156,6 +159,7 @@ function lobbyFields(l = {}) {
 // ---------- accueil ----------
 
 function home(prefill = '') {
+  settle();
   stopWatch?.();
   stopWatch = null;
   code = data = null;
@@ -293,6 +297,7 @@ function enter(c) {
   tab = 'drink';
   focus = null;
   span = null;
+  only = [];
   nodes = {};
   missed = [];
   chatCount = 0;
@@ -304,7 +309,7 @@ function enter(c) {
   stopWatch = store.watch(c, d => {
     if (code !== c) return;
     if (d.gone) {
-      clearTimeout(rememberLater);
+      forget();
       prefs.lobbies = prefs.lobbies.map(l => l.code === c ? { ...l, gone: true } : l);
       savePrefs();
       home();
@@ -312,23 +317,77 @@ function enter(c) {
       return;
     }
     const first = !data, wasClosed = closed();
-    data = { ...d, foods: d.foods.filter(f => f.icon !== PEE && f.icon !== PUKE), pees: d.foods.filter(f => f.icon === PEE), pukes: d.foods.filter(f => f.icon === PUKE), messages: [...d.messages].sort((a, b) => a.at - b.at) };
+    data = { ...d, foods: d.foods.filter(f => f.icon !== PEE && f.icon !== PUKE), pees: d.foods.filter(f => f.icon === PEE), pukes: d.foods.filter(f => f.icon === PUKE), ...sortMessages(d.messages, d.members) };
     if (!mine().some(m => m.id === active)) active = (mine().find(m => m.id === selfId()) || mine()[0])?.id ?? null;
     if (first || !$('lobby')) shell();
     if (!first && wasClosed !== closed() && tab === 'drink') scrollTo(0, 0);
     remember();
     refresh();
     notify();
+    notifyGames(first);
     if (!first && wasClosed !== closed() && !isOwner()) banner(logo(data.lobby), closed() ? 'Soirée close' : 'Soirée rouverte', closed() ? 'Le bilan est prêt.' : 'On peut de nouveau noter ses verres.', () => { document.querySelectorAll('dialog[open]').forEach(x => x.close()); openTab('drink'); });
   });
 }
 
+// Les défis, la carte et les retours passent aussi par les messages : on les met à part du chat.
+const SIDE = ['duel', 'geo', 'home'];
+// Qui est bien rentré. « m » : une personne sans l'appli, notée par qui l'a ajoutée.
+function readHomes(list, members) {
+  const out = new Map();
+  for (const x of list) {
+    let id = x.by;
+    try { id = JSON.parse(x.text)?.m || id; } catch {}
+    const m = members.find(p => p.id === id || p.links?.includes(id));
+    if (m && (id === x.by || m.by === (x.from || x.by))) out.set(m.id, { at: x.at, msg: x });
+  }
+  return out;
+}
+function sortMessages(list, members) {
+  const all = [...list].sort((a, b) => a.at - b.at);
+  return { messages: all.filter(m => !SIDE.includes(m.on)), homes: readHomes(all.filter(m => m.on === 'home'), members), duels: readDuels(all.filter(m => m.on === 'duel'), members), geo: readGeo(all.filter(m => m.on === 'geo')) };
+}
+const extra = on => async (obj, old) => {
+  if (!data.members.some(m => m.id === selfId())) { toast('Rejoins d’abord la soirée.'); return null; }
+  try { return await store.addMessage(code, { text: JSON.stringify(obj), on, drop: old?.id }); } catch (e) { onError(e); return null; }
+};
+const shared = {
+  me: () => selfId(), name: id => nameOf(id), member: id => who(id), members: () => data.members,
+  mineMsg: m => (m.from || m.by) === store.uid,
+};
+const duels = duelUI({ ...shared, duels: () => data?.duels || [], send: extra('duel'), remove: list => list.filter(m => shared.mineMsg(m) || isOwner()).forEach(m => store.deleteMessage(code, m.id)) });
+const tellHome = extra('home');
+const homeAdd = m => tellHome(m.id === selfId() ? { k: 1 } : { m: m.id }).then(ok => ok && toast(m.id === selfId() ? 'C’est noté, le groupe est prévenu.' : `${m.name} : bien rentré.`));
+let homeDraw = null;
+function homeSheet() {
+  const box = h('div', { class: 'f' });
+  homeDraw = () => {
+    const me = data.members.find(m => m.id === selfId()), done = data.homes, left = data.members.filter(m => !done.has(m.id));
+    const undo = m => { const x = done.get(m.id).msg; return shared.mineMsg(x) && h('button', { class: 'link', onclick: () => store.deleteMessage(code, x.id) }, 'Annuler'); };
+    fill(box,
+      me && !done.has(me.id) && h('button', { class: 'btn', onclick: () => homeAdd(me) }, 'Je suis bien rentré'),
+      h('p', { class: 'muted', role: 'status' }, left.length ? `${done.size} sur ${data.members.length} à la maison.` : 'Tout le monde est bien rentré. 🎉'),
+      h('ul', { class: 'list' }, [...left, ...data.members.filter(m => done.has(m.id)).sort((a, b) => done.get(b.id).at - done.get(a.id).at)].map(m => h('li', { class: 'item' }, avatar(m),
+        h('span', { class: 'grow' }, h('b', {}, m.name), h('small', {}, done.has(m.id) ? `🏠 à ${when(done.get(m.id).at)}` : 'Pas encore')),
+        done.has(m.id) ? undo(m) : m.id !== me?.id && m.by === store.uid && h('button', { class: 'btn mini', onclick: () => homeAdd(m) }, 'Rentré')))),
+      me && left.some(m => m.id !== me.id) && h('button', { class: 'btn ghost', onclick: () => { store.addMessage(code, { text: '🏠 Tout le monde est bien rentré ? Appuie sur « Rentré » dans l’appli.' }).then(() => toast('Message envoyé dans le chat.'), onError); } }, 'Demander dans le chat'));
+  };
+  sheet('Bien rentré ?', box).addEventListener('close', () => { homeDraw = null; });
+  homeDraw();
+}
+const map = mapUI({ ...shared, lobby: () => data.lobby, geo: () => data.geo, drinks: () => data.drinks, closed: () => closed(), inside: () => data.members.some(m => m.id === selfId()), send: extra('geo'), remove: m => store.deleteMessage(code, m.id), canDelete: m => shared.mineMsg(m) || isOwner() });
+
 const standings = () => data.members.map(m => [m.name, totalOf(m.id)]).sort((a, b) => b[1] - a[1]);
 
 // L'historique garde l'essentiel sur ce téléphone, même sans réseau.
-let rememberLater;
+let rememberLater, ownDrop = false;
+const forget = () => { clearTimeout(rememberLater); rememberLater = null; };
+// Quitter la soirée ou l'appli pendant l'attente : le total du moment est le bon.
+const settle = () => { if (rememberLater && data) remember(true); };
+addEventListener('pagehide', settle);
 function remember(sure) {
-  clearTimeout(rememberLater);
+  forget();
+  // C'est moi qui viens de supprimer : pas besoin d'attendre.
+  if (ownDrop) { sure = true; ownDrop = false; }
   if (!data) return;
   const l = data.lobby;
   const x = {
@@ -370,7 +429,7 @@ function shell() {
         composer({ id: 'chat', hint: 'Écris au groupe', cls: 'stick', send: m => store.addMessage(code, m) })),
       h('div', { id: 'pane-curve', hidden: true }),
       h('div', { id: 'pane-rank', hidden: true }),
-      h('div', { id: 'pane-game', hidden: true }, gamesPane(() => data.members.map(m => m.name)))),
+      h('div', { id: 'pane-game', hidden: true }, h('section', { id: 'duels' }), gamesPane(() => data.members.map(m => m.name)))),
     foot(),
     h('nav', { class: 'tabs', 'aria-label': 'Écrans' }, TABS.map(([id, e, label]) =>
       h('button', { id: 'tab-' + id, onclick: () => openTab(id) }, h('span', { 'aria-hidden': 'true' }, e), label))));
@@ -413,7 +472,11 @@ function refresh() {
   if (tab === 'chat') drawChat();
   if (tab === 'curve') drawCurves();
   if (tab === 'rank') drawRank();
+  if (tab === 'game') drawDuels();
   if (thread) thread();
+  duels.redraw();
+  map.redraw();
+  homeDraw?.();
   peeLog?.();
 
   dots();
@@ -428,6 +491,7 @@ function chatInView() {
 // Point sur l'onglet quand quelqu'un d'autre a écrit depuis la dernière visite.
 function dots() {
   if (!data || !$('lobby')) return;
+  $('tab-game').classList.toggle('new', tab !== 'game' && myTurns().length > 0);
   const seen = prefs.seen[code] ||= { chat: 0, feed: 0 };
   for (const [t, rows] of [['chat', chatMsgs()], ['feed', data.messages.filter(m => m.on)]]) {
     const last = Math.max(0, ...rows.filter(m => m.by !== selfId()).map(m => m.at));
@@ -443,6 +507,7 @@ const canPush = () => 'Notification' in window && 'serviceWorker' in navigator &
 
 function goTo(m) {
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  if (m.on?.startsWith('duel:')) { if (!closed()) { openTab('game'); duels.open(m.on.slice(5)); } return; }
   if (!m.on) { chatView = 'all'; drawChatView(); openTab('chat'); return; }
   openTab('feed');
   threadSheet(m.on);
@@ -484,12 +549,44 @@ function summary(list) {
     text: (list.length > 1 ? nameOf(m.by) + ' : ' : '') + (m.text || '📷 Photo'),
   };
 }
+const myTurns = () => (closed() ? [] : data.duels.filter(d => !d.st.done && !d.st.void && Date.now() - d.at < 6 * 3600e3 && d.st.todo.includes(selfId())));
+function drawDuels() {
+  if (!same($('duels'), data.duels.map(d => [d.id, d.st, d.hands.size]), data.members.map(m => [m.id, m.name, m.links, m.pic?.length]), Math.floor(Date.now() / 6e5))) duels.pane($('duels'));
+}
+// Défi reçu, tour de jouer, résultat, nouvelle étape : un bandeau, une fois par événement.
+let told = new Set(), later = null;
+function notifyGames(first) {
+  if (first) { told = new Set(); later = null; }
+  if (!data.loaded) return;
+  const me = selfId(), news = [];
+  const tell = (key, mute, make) => { if (told.has(key)) return; told.add(key); if (!mute) news.push(make()); };
+  const base = first || !told.has('ready');
+  told.add('ready');
+  if (!closed()) for (const d of data.duels) {
+    const there = duels.current() === d.id && !document.hidden, in1 = d.st.players.includes(me), last = [...d.hands].filter(([p]) => p !== me).sort((a, b) => b[1].msg.at - a[1].msg.at)[0]?.[0];
+    const p = who(last || d.by), go = () => goTo({ on: 'duel:' + d.id });
+    if (d.st.void) { if (d.by === me && d.st.refused) tell('no' + d.id, base || there, () => [avatar(who(d.st.refused)), `${nameOf(d.st.refused)} refuse ton défi`, d.game.name, go]); continue; }
+    if (d.st.done) { if (in1) tell('end' + d.id, base || there || !last || (d.hands.get(me)?.msg.at || 0) >= d.hands.get(last).msg.at, () => [avatar(p), `${d.game.icon} ${d.game.name} : résultat`, verdict(d, shared), go]); continue; }
+    if (!d.st.todo.includes(me)) continue;
+    const mineSo = JSON.stringify(d.hands.get(me)?.v ?? null);
+    tell('turn' + d.id + mineSo, base || there || (d.by === me && !d.hands.has(last)), () => (d.hands.has(me) || d.by === me ? [avatar(p), 'À toi de jouer', `${d.game.name} contre ${nameOf(p.id)}`, go] : [avatar(who(d.by)), d.st.players.length > 2 ? `${nameOf(d.by)} défie tout le monde` : `${nameOf(d.by)} te défie !`, `${d.game.icon} ${d.game.name}`, go]));
+  }
+  for (const g of data.geo) if (!g.me) tell('geo' + g.id, base || g.by === me || closed(), () => ['📍', `Nouvelle étape : ${g.name}`, `Ajoutée par ${nameOf(g.by)}`, () => { document.querySelectorAll('dialog[open]').forEach(x => x.close()); map.open(); }]);
+  for (const [id, x] of data.homes) if (Date.now() - x.at < 864e5) tell('home' + x.msg.id, base || shared.mineMsg(x.msg), () => [avatar(who(id)), `${nameOf(id)} est à la maison`, '🏠 Bien rentré', () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); homeSheet(); }]);
+  const n = news.at(-1);
+  if (!n) return;
+  navigator.vibrate?.(60);
+  if (!document.hidden) { banner(...n); return; }
+  later = n;
+  if (canPush() && Notification.permission === 'granted') navigator.serviceWorker.getRegistration().then(r => r?.showNotification(n[1], { body: n[2], icon: 'icon-192.png', tag: code + 'jeu', renotify: true, data: { code } })).catch(() => {});
+}
 let missed = [];
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   navigator.clearAppBadge?.().catch(() => {});
   const list = missed;
   missed = [];
+  if (later && data) { banner(...later); later = null; return; }
   if (!data || !list.length) return;
   const { m, title, text } = summary(list);
   if (m.on || (tab !== 'chat' && !chatInView())) banner(avatar(who(m.by)), title, text, () => goTo(m));
@@ -521,7 +618,7 @@ function notifSheet() {
 
 const dueNow = () => toClose({ ...data.lobby, code, own: isOwner() });
 function drawDrink() {
-  if (same($('pane-drink'), data.members, data.drinks, data.foods, data.pees, data.pukes, active, closed() && [data.lobby, data.messages], dueNow())) return;
+  if (same($('pane-drink'), data.members, data.drinks, data.foods, data.pees, data.pukes, [...data.homes.keys()], active, closed() && [data.lobby, data.messages, data.geo, data.duels.map(d => d.st)], dueNow())) return;
   for (const id of ['people', 'meter', 'adding', 'mylog']) $(id).hidden = closed();
   drawRecap();
   $('due-in').hidden = !dueNow();
@@ -532,6 +629,7 @@ function drawDrink() {
   if (closed()) return;
   fill($('pee-n'), peesOf(active));
   fill($('puke-n'), pukesOf(active).length);
+  fill($('home-n'), data.homes.size);
   const me = mine();
   if (!me.length) {
     fill($('people'), h('p', { class: 'note grow' }, 'Tu ne fais plus partie de cette soirée.'),
@@ -545,9 +643,9 @@ function drawDrink() {
       me.map(m => h('button', {
         class: 'chip', 'aria-pressed': String(m.id === active),
         onclick: () => { active = m.id; refresh(); },
-      }, avatar(m), h('span', {}, m.name), h('b', {}, fmt(totalOf(m.id))))),
+      }, avatar(m), h('span', {}, m.name, data.homes.has(m.id) && ' 🏠'), h('b', {}, fmt(totalOf(m.id))))),
       others.map(m => h('button', { class: 'chip other', 'aria-label': `Voir la fiche de ${m.name}`, onclick: () => memberSheet(m.id) },
-        avatar(m), h('span', {}, m.name), h('b', {}, fmt(totalOf(m.id))))),
+        avatar(m), h('span', {}, m.name, data.homes.has(m.id) && ' 🏠'), h('b', {}, fmt(totalOf(m.id))))),
       h('button', { class: 'chip add', onclick: guestSheet }, icon('plus'), 'Ajouter'));
 
     const v = totalOf(active), t = tierOf(v);
@@ -575,7 +673,7 @@ function drawDrink() {
 
 // ---------- soirée fermée ----------
 
-const TITLES = { bac: 'Pic d’alcoolémie', pee: 'Roi du pipi', litre: 'La descente', mix: 'L’explorateur', strong: 'Le plus corsé', steel: 'Vessie d’acier', food: 'Le gourmand', talk: 'Le bavard', pics: 'Le paparazzi', wise: 'Le sage' };
+const TITLES = { bac: 'Pic d’alcoolémie', pee: 'Roi du pipi', litre: 'La descente', mix: 'L’explorateur', strong: 'Le plus corsé', steel: 'Vessie d’acier', duel: 'Le champion des défis', food: 'Le gourmand', talk: 'Le bavard', pics: 'Le paparazzi', wise: 'Le sage' };
 const nth = i => i === 0 ? '1er' : `${i + 1}e`;
 const plainName = d => d.name.replace(/ \([^)]*\)$/, '');
 
@@ -584,6 +682,7 @@ function drawRecap() {
   if (!closed()) return ['recap-top', 'talk-head', 'talk-list', 'recap-rest'].forEach(id => fill($(id)));
   const l = data.lobby, n = data.drinks.length, people = stats(), byEp = ranked(people, RANKS[0]);
   const place = v => byEp.findIndex(x => x.n === v), me = people.find(p => p.id === selfId());
+  const stops = stopsOf(l, data.geo, data.drinks);
   const sick = me ? pukesOf(me.id) : [];
   const go = (id, by) => () => { if (by) rankBy = by; openTab(id); };
   const head = (title, label, run) => h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, title), label && h('button', { class: 'link', onclick: run }, label));
@@ -631,6 +730,11 @@ function drawRecap() {
       mineTop && h('p', { class: 'muted' }, `Ta boisson : ${mineTop[0]}${mineTop[1] > 1 ? `, ${mineTop[1]} fois` : ''}.`),
       sick.length > 0 && h('p', { class: 'muted' }, `${sick.length}\u00a0${sick.length > 1 ? 'vomis' : 'vomi'} : ${PUKES.map(([n, , k]) => [k.toLowerCase(), sick.filter(x => x.name === n).length]).filter(x => x[1]).map(([k, x]) => (sick.length > 1 ? x + '\u00a0' : '') + k + (x > 1 && !k.endsWith('s') ? 's' : '')).join(', ')}.`))));
 
+  const back = data.homes.size, mineBack = me && data.homes.has(me.id);
+  $('recap-top').append(h('section', {}, head('Bien rentrés ?', 'Voir qui', homeSheet), h('div', { class: 'card' },
+    h('p', {}, back === people.length ? 'Tout le monde est à la maison. 🎉' : [h('b', {}, `${back} sur ${people.length}`), ' à la maison.']),
+    me && !mineBack && h('button', { class: 'btn ghost', onclick: () => homeAdd(me) }, '🏠 Je suis bien rentré'))));
+
   // Les derniers messages du chat, avec de quoi répondre sans quitter le bilan.
   const msgs = chatMsgs();
   document.querySelector('#talk .composer').hidden = !me;
@@ -647,6 +751,9 @@ function drawRecap() {
 
     menu.length > 0 && h('section', {}, head('Au bar', 'Le fil', go('feed')), h('ul', { class: 'card menu' }, menu.map(([name, k]) =>
       h('li', {}, h('span', {}, name), h('b', {}, k), h('i', { style: { width: k / menu[0][1] * 100 + '%' } }))))),
+
+    stops.length > 0 && (stops.length > 1 || stops[0].lat != null) && h('section', {}, head('Le parcours', 'Voir la carte', () => map.open()),
+      walked(stops) > 0.05 && h('p', { class: 'muted' }, `${stops.length} étapes, ${km(walked(stops))} à vol d’oiseau.`), stopRows(stops)),
 
     pics.length > 0 && h('section', {}, head('Les photos', 'Tout voir', () => { chatView = 'photos'; drawChatView(); openTab('chat'); }),
       h('div', { class: 'photos' }, pics.slice(0, 6).map(photo))),
@@ -697,6 +804,7 @@ const detail = d => (!isFood(d) ? spec(d) : d.icon === PEE || d.icon === PUKE ? 
 const spec = d => `${fmt(d.vol)}\u00a0cl à ${fmt(d.abv)}\u00a0%`;
 function removeDrink(d) {
   const c = code;
+  ownDrop = true;
   store.deleteDrink(c, d.id);
   toast('Verre supprimé.', canEdit(d) && { label: 'Annuler', run: () => store.addDrink(c, d.m, d, d) });
 }
@@ -707,7 +815,7 @@ function removeFood(f) {
 }
 const remove = x => isFood(x) ? removeFood(x) : removeDrink(x);
 const row = (d, del) => h('li', { class: 'item' },
-  del && canEdit(d) && !closed() ? h('button', { class: 'time', 'aria-label': `Changer l’heure, ${when(d.at)}`, onclick: () => timeSheet(d) }, when(d.at)) : h('time', {}, when(d.at)),
+  del && canEdit(d) && !closed() ? h('button', { class: 'time', 'aria-label': `Changer la date et l’heure, ${when(d.at)}`, onclick: () => timeSheet(d) }, when(d.at)) : h('time', {}, when(d.at)),
   h('span', { class: 'grow' }, h('b', {}, d.name), detail(d) && h('small', {}, detail(d))),
   isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
   del && canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')));
@@ -715,22 +823,18 @@ const row = (d, del) => h('li', { class: 'item' },
 // Un verre noté en retard fausse la courbe : on peut corriger son heure.
 function timeSheet(d) {
   const c = code;
-  const set = at => { isFood(d) ? store.setFood(c, d.id, { at }) : store.setDrink(c, d.id, { at }); s.close(); toast('Heure corrigée : ' + when(at) + '.'); };
-  const t = h('input', { id: 'at', type: 'time', value: new Date(d.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) });
-  const s = sheet('À quelle heure\u00a0?', h('p', { class: 'muted' }, isFood(d) ? d.name : d.name + ' : l’heure où tu l’as commencé.'),
+  const set = at => { isFood(d) ? store.setFood(c, d.id, { at }) : store.setDrink(c, d.id, { at }); s.close(); toast('Corrigé : ' + when(at) + '.'); };
+  const t = h('input', { id: 'at', type: 'datetime-local', value: local(d.at), max: local(Date.now()) });
+  const s = sheet('C’était quand\u00a0?', h('p', { class: 'muted' }, isFood(d) ? d.name : d.name + ' : le moment où tu l’as commencé.'),
     h('div', { class: 'grid' }, [[15, '15 min plus tôt'], [30, '30 min plus tôt'], [60, '1 h plus tôt'], [120, '2 h plus tôt']].map(([m, l]) =>
       h('button', { class: 'btn ghost', onclick: () => set(d.at - m * 60e3) }, l))),
     h('form', { onsubmit: e => {
       e.preventDefault();
-      const [hh, mm] = t.value.split(':').map(Number);
-      if (!Number.isFinite(mm)) return;
-      const x = new Date(d.at);
-      x.setHours(hh, mm, 0, 0);
-      let at = x.getTime();
-      // Après minuit, « 23:30 » veut dire hier.
-      if (at > Date.now() + 60e3) at -= 864e5;
+      const at = new Date(t.value).getTime();
+      if (!Number.isFinite(at)) return t.focus();
+      if (at > Date.now() + 60e3) return toast('Cette date est dans le futur.');
       set(at);
-    } }, h('label', { for: 'at' }, 'Heure exacte'), h('div', { class: 'row' }, t, h('button', { class: 'btn auto' }, 'Valider'))));
+    } }, h('label', { for: 'at' }, 'Date et heure exactes'), h('div', { class: 'row' }, t, h('button', { class: 'btn auto' }, 'Valider'))));
 }
 
 // ago : part du verre déjà bue (0 = je commence, 0.5 = en cours, 1 = fini à l'instant).
@@ -836,8 +940,8 @@ function drinkPane() {
   draw();
   // Sous le total, toujours visibles : pas besoin de descendre sous les boissons.
   const quickActs = h('div', { class: 'grid acts' },
-    [['pee', PEE, 'Pipi', pee, true], ['puke', PUKE, 'Vomi', puke, true], ['ate', '🍽️', 'Mangé', foodSheet]].map(([id, e, label, run, n]) =>
-      h('button', { class: 'item eat', id, onclick: run }, h('span', { class: 'emo', 'aria-hidden': 'true' }, e), h('b', {}, label), n && h('b', { class: 'n', id: id + '-n' }, '0'))));
+    [['pee', PEE, 'Pipi', pee, true], ['puke', PUKE, 'Vomi', puke, true], ['ate', '🍽️', 'Mangé', foodSheet], ['map', '🗺️', 'Carte', () => map.open()], ['home', '🏠', 'Rentré', homeSheet, true]].map(([id, e, label, run, n]) =>
+      h('button', { class: 'item eat', id, onclick: run }, h('span', { class: 'emo', 'aria-hidden': 'true' }, e), h('b', {}, label), n && h('span', { class: 'n', id: id + '-n' }, '0'))));
   return [quickActs, h('div', { class: 'searchbox' }, icon('search'), q), cats, seg, out, quick, mix];
 }
 
@@ -1072,9 +1176,10 @@ function threadSheet(id) {
 // ---------- courbes ----------
 
 function drawCurves() {
-  if (same($('pane-curve'), data.members, data.drinks, data.foods, data.pees, data.pukes, data.lobby.start, focus, span, innerWidth, Math.floor(Date.now() / 60e3))) return;
+  if (same($('pane-curve'), data.members, data.drinks, data.foods, data.pees, data.pukes, data.lobby.start, focus, span, only, innerWidth, Math.floor(Date.now() / 60e3))) return;
   curves($('pane-curve'), {
     members: data.members, drinks: data.drinks.filter(d => data.members.some(m => m.id === d.m)), foods: data.foods, pees: [...data.pees, ...data.pukes], start: data.lobby.start,
+    only, onOnly: v => { only = v.length === data.members.length ? [] : v; const x = document.querySelector('.names')?.scrollLeft; drawCurves(); const n = document.querySelector('.names'); if (n) n.scrollLeft = x; },
     me: selfId(), focus, onFocus: id => { focus = id; drawCurves(); }, span, onSpan: v => { span = v; drawCurves(); }, onProfile: () => profileSheet(),
   });
 }
@@ -1200,6 +1305,7 @@ const RANKS = [
   { id: 'mix', icon: '🎨', name: 'Variété', of: p => new Set(p.drinks.map(d => d.name.replace(/ \([^)]*\)$/, ''))).size, show: count('boisson', 'boissons') },
   { id: 'strong', icon: '🌶️', name: 'Le plus corsé', of: p => Math.max(0, ...p.drinks.map(d => d.abv)), show: n => fmt(n) + '\u00a0%' },
   { id: 'steel', icon: '🐪', name: 'Vessie d’acier', of: p => (p.vol ? p.vol / (p.pees + 1) : 0), show: n => cl(n) + ' par pause' },
+  { id: 'duel', icon: '⚔️', name: 'Défis gagnés', of: p => p.wins, show: count('victoire', 'victoires') },
   { id: 'food', icon: '🍕', name: 'Gourmands', of: p => p.foods, show: count('repas', 'repas') },
   { id: 'talk', icon: '💬', name: 'Bavards', of: p => p.msgs.length, show: count('message', 'messages') },
   { id: 'pics', icon: '📸', name: 'Paparazzi', of: p => p.msgs.filter(m => m.photo).length, show: count('photo', 'photos') },
@@ -1209,12 +1315,12 @@ let rankBy = 'ep';
 const stats = () => ranking(data.members, data.drinks).map(m => {
   const foods = data.foods.filter(f => f.m === m.id);
   // Soirée fermée : le taux du moment n'a plus de sens, on garde le plus haut.
-  return { ...m, foods: foods.length, pees: peesOf(m.id), vol: m.drinks.reduce((s, d) => s + d.vol, 0), msgs: data.messages.filter(x => x.by === m.id), bac: (closed() ? bacPeak : bacNow)(m, m.drinks, foods) };
+  return { ...m, foods: foods.length, pees: peesOf(m.id), wins: data.duels.filter(d => d.st.done && d.st.win.includes(m.id)).length, vol: m.drinks.reduce((s, d) => s + d.vol, 0), msgs: data.messages.filter(x => x.by === m.id), bac: (closed() ? bacPeak : bacNow)(m, m.drinks, foods) };
 });
 const ranked = (people, r) => people.map(p => ({ p, n: r.of(p) })).sort((a, b) => (r.low ? a.n - b.n : b.n - a.n) || a.p.name.localeCompare(b.p.name, 'fr'));
 
 function drawRank() {
-  if (same($('pane-rank'), rankBy, data.members, data.drinks, data.pees, data.foods, data.messages, data.lobby.end || Math.floor(Date.now() / 60e3))) return;
+  if (same($('pane-rank'), rankBy, data.members, data.drinks, data.pees, data.foods, data.messages, data.duels.map(d => d.st.win), data.lobby.end || Math.floor(Date.now() / 60e3))) return;
   const people = stats(), sorted = r => ranked(people, r);
   const r = RANKS.find(x => x.id === rankBy), rows = sorted(r), medals = ['🥇', '🥈', '🥉'];
   // Ex æquo : même place, même médaille.
@@ -1290,6 +1396,7 @@ function partySheet() {
     h('div', { class: 'cover-row' }, logo(l, 'big'),
       h('p', {}, day(startOf(l)) + ' à ' + hour(startOf(l)), h('small', {}, `${data.members.length} ${data.members.length > 1 ? 'personnes' : 'personne'} · code ${code}`))),
     (l.place || l.lat != null) && h('a', { class: 'btn ghost', href: mapUrl(l), target: '_blank', rel: 'noopener' }, icon('pin'), l.place || 'Voir la position'),
+    h('button', { class: 'btn ghost', onclick: () => { d.close(); map.open(); } }, '🗺️ La carte de la soirée'),
     l.end && h('p', { class: 'note' }, `Terminée. ${lasted(l) ? 'Elle a duré ' + lasted(l) + '.' : ''}`),
     l.end && h('button', { class: 'btn ghost', onclick: () => { d.close(); shareSheet(code); } }, 'Lien pour la revoir'),
     isOwner() ? [h('button', { class: 'btn', onclick: () => { d.close(); editSheet(); } }, 'Modifier la soirée'),
@@ -1330,7 +1437,7 @@ function settingsSheet() {
       ask('Supprimer la soirée\u00a0?', 'Verres, messages et photos seront effacés pour tout le monde. C’est définitif. Seul un résumé, avec le classement, restera dans l’historique de chacun.' + (closed() ? '' : ' Pour tout garder, choisis plutôt « Clore la soirée ».'), 'Supprimer', async () => {
         stopWatch?.();
         stopWatch = null;
-        clearTimeout(rememberLater);
+        forget();
         try { await store.deleteLobby(c); prefs.lobbies = prefs.lobbies.map(l => l.code === c ? { ...l, gone: true } : l); savePrefs(); home(); toast('Soirée supprimée.'); }
         catch (e) { onError(e); enter(c); }
       });

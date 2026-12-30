@@ -43,7 +43,7 @@ let reading = false, later = null;
 
 export function curves(box, props) {
   if (reading) { later = () => curves(box, props); return; }
-  const { members, drinks, foods, pees, start, me, focus, span, onFocus, onSpan, onProfile } = props;
+  const { members, drinks, foods, pees, start, me, focus, span, only = [], onOnly, onFocus, onSpan, onProfile } = props;
   const now = Date.now();
   if (!drinks.length) {
     fill(box, h('p', { class: 'empty' }, 'Les courbes apparaîtront au premier verre.'));
@@ -54,10 +54,13 @@ export function curves(box, props) {
   const first = Math.min(...drinks.map(d => d.at)), last = Math.max(...drinks.map(d => d.at));
   // Une heure de début très éloignée du premier verre écraserait les courbes.
   const begin = start && start < first && first - start < 3 * 3600e3 ? start : first;
-  const people = [...members].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  // La couleur suit la personne, même quand on filtre.
+  const crew = [...members].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)).map((m, i) => ({ m, color: COLORS[i] || REST }));
+  const kept = only.filter(id => crew.some(c => c.m.id === id));
+  const people = kept.length ? crew.filter(c => kept.includes(c.m.id)) : crew;
   const own = (list, m) => list.filter(x => x.m === m.id);
-  const run = (from, to) => people.map((m, i) => ({
-    m, color: COLORS[i] || REST, mine: m.id === me,
+  const run = (from, to) => people.map(({ m, color }) => ({
+    m, color, mine: m.id === me,
     pts: bacCurve(own(drinks, m), bodyOf(m), from, to, own(foods, m)),
   }));
   // stop : fin des courbes. L'axe, lui, couvre au moins 30 min, sans rien prédire.
@@ -74,7 +77,7 @@ export function curves(box, props) {
   const zoom = spans.includes(span) ? span : null;
   const from = zoom ? stop - zoom * 3600e3 : ahead ? Math.max(begin, stop - 1.5 * 3600e3) : begin;
   const series = run(from, stop);
-  const strong = focus && people.some(m => m.id === focus) ? focus : null;
+  const strong = focus && people.some(c => c.m.id === focus) ? focus : null;
   // La personne détaillée en haut et sur la frise : celle choisie, sinon moi, sinon la plus haute.
   const star = series.find(s => s.m.id === strong) || series.find(s => s.mine) || [...series].sort((a, b) => valueAt(b.pts, stop) - valueAt(a.pts, stop))[0];
 
@@ -226,6 +229,9 @@ export function curves(box, props) {
   fill(box, hero,
     !past && h('div', { class: 'seg' }, [[null, 'Soirée'], ...spans.reverse().map(x => [x, x + '\u00a0h']), ['next', 'Projection']].map(([v, t]) =>
       h('button', { 'aria-pressed': String(v === (ahead ? 'next' : zoom)), onclick: () => onSpan(v) }, t))),
+    crew.length > 1 && h('div', { class: 'crew names', role: 'group', 'aria-label': 'Filtrer par personne' },
+      h('button', { class: 'chip', 'aria-pressed': String(!kept.length), onclick: () => onOnly([]) }, 'Tous'),
+      crew.map(({ m, color }) => h('button', { class: 'chip', 'aria-pressed': String(kept.includes(m.id)), onclick: () => onOnly(kept.includes(m.id) ? kept.filter(x => x !== m.id) : [...kept, m.id]) }, h('i', { class: 'key', style: { background: color } }), h('span', {}, m.name)))),
     h('div', { class: 'card chartcard' }, el, tip,
       h('p', { class: 'hint' }, 'Glisse le doigt pour lire une heure précise.')),
     next && h('section', { class: 'card' }, h('h2', {}, star.mine ? 'Si tu t’arrêtes maintenant' : `Si ${star.m.name} s’arrête maintenant`),
@@ -235,7 +241,7 @@ export function curves(box, props) {
       h('p', { class: 'muted' }, 'Un verre de plus repousse tout. Cette fourchette ne dit pas quand tu peux reprendre le volant.')),
     h('p', { class: 'note' }, 'Estimation très approximative. Ne t’en sers jamais pour savoir si tu peux conduire. Si quelqu’un ne se réveille pas ou respire mal : 15 ou 112.'),
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, past ? `Fin de soirée, ${hm(stop)}` : `Maintenant, ${hm(stop)}`),
-      strong ? h('button', { class: 'link', onclick: () => onFocus(null) }, 'Tout afficher') : series.length > 1 && h('span', { class: 'muted' }, 'Touche un nom')),
+      strong || kept.length ? h('button', { class: 'link', onclick: () => { onOnly([]); onFocus(null); } }, 'Tout afficher') : series.length > 1 && h('span', { class: 'muted' }, 'Touche un nom')),
     h('ul', { class: 'list' }, list),
     h('details', { class: 'card', open: helpOpen, ontoggle: e => { helpOpen = e.target.open; } }, h('summary', {}, 'À quoi correspondent les repères\u00a0?'),
       h('ul', { class: 'zones' }, ZONES.map((z, i) => h('li', {}, h('b', {}, ZONES[i + 1] ? `${fmt(z.from)} à ${fmt(ZONES[i + 1].from)}` : `${fmt(z.from)} et +`),

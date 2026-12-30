@@ -1,6 +1,6 @@
 // Jeux de soirée : tout se passe sur ce téléphone, on se le passe.
 import { h, fill, svg, sheet, toast } from './ui.js';
-import { rnd, pick, shuffle, buzz, deck, gage, sober, setSober, sips, fine, lose, RANKS, CARDS, cardEl, die, prompts } from './games-kit.js';
+import { rnd, pick, shuffle, buzz, deck, gage, sober, setSober, sips, fine, lose, RANKS, CARDS, cardEl, die, prompts, favs, gameTile } from './games-kit.js';
 import { VF, JAMAIS, POURRAIT, VERITES, ACTIONS, PREFERES, THEMES, MIMES, CHANTE, TROIS, PAIRES } from './games-words.js';
 import { MORE } from './games-more.js';
 import { CROWD } from './games-crowd.js';
@@ -412,6 +412,7 @@ const GAMES = [
 const ALL = [...GAMES, ...MORE, ...PARTY, ...CROWD];
 const BIG = 'Grand groupe';
 const CATS = ['Hasard', 'Cartes', 'Défis', 'Ambiance', BIG];
+const FAVS = 'Favoris';
 let cat = null;
 
 export function gamesPane(getPlayers) {
@@ -426,18 +427,21 @@ export function gamesPane(getPlayers) {
   // Au hasard dans la catégorie choisie ; les jeux de groupe seulement si on est assez nombreux ou si on les a choisis.
   const any = () => {
     const n = getPlayers().length;
-    play(pick(ALL.filter(g => (cat ? g.cat === cat : g.cat !== BIG || n >= 8) && (!g.min || n >= g.min))));
+    play(pick(ALL.filter(g => (cat === FAVS ? favs.has(g.name) : cat ? g.cat === cat : g.cat !== BIG || n >= 8) && (!g.min || n >= g.min))));
   };
   const show = () => {
-    fill(filter, [null, ...CATS].map(c => h('button', { class: 'chip', 'aria-pressed': String(c === cat), onclick: () => { cat = c; show(); } }, c || `Tous (${ALL.length})`)));
-    fill(list, CATS.filter(c => !cat || c === cat).map(c => h('section', {}, h('h3', { class: 'cat' }, c === BIG ? 'Grand groupe, de 6 à 20 et plus' : c), h('div', { class: 'grid' }, ALL.filter(g => g.cat === c).map(g =>
-      h('button', { class: 'tile', onclick: () => play(g) },
-        h('span', { class: 'emo', 'aria-hidden': 'true' }, g.icon), h('b', {}, g.name), h('small', {}, g.sub)))))));
+    const best = ALL.filter(g => favs.has(g.name));
+    if (cat === FAVS && !best.length) cat = null;
+    fill(filter, [null, ...(best.length ? [FAVS] : []), ...CATS].map(c => h('button', { class: 'chip', 'aria-pressed': String(c === cat), onclick: () => { cat = c; show(); } }, c === FAVS ? `★ Favoris (${best.length})` : c || `Tous (${ALL.length})`)));
+    fill(list, [...(best.length ? [FAVS] : []), ...CATS].filter(c => !cat || c === cat).map(c => h('section', {}, h('h3', { class: 'cat' }, c === FAVS ? '★ Tes favoris' : c === BIG ? 'Grand groupe, de 6 à 20 et plus' : c),
+      h('div', { class: 'grid' }, (c === FAVS ? best : ALL.filter(g => g.cat === c)).map(g => gameTile(g, g.name, () => play(g), keepPlace))))));
   };
+  // Une ligne de favoris en plus ou en moins ne doit pas faire sauter la page.
+  const keepPlace = () => { const y = list.scrollHeight; show(); if (!cat) scrollBy(0, list.scrollHeight - y); };
   draw();
   show();
   return [
-    h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Jeux'), h('span', { class: 'muted' }, 'Un seul téléphone suffit')),
+    h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Sur un seul téléphone'), h('span', { class: 'muted' }, 'On se le passe')),
     mode,
     h('button', { class: 'btn', id: 'any-game', onclick: any }, 'Un jeu au hasard'),
     filter, list,

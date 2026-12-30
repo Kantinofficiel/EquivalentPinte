@@ -49,6 +49,24 @@ export function countdown(secs, done) {
   return el;
 }
 
+// Jeux préférés, gardés sur ce téléphone. Les défis en ligne ont une clé qui commence par « duel: ».
+const FAV = 'ep2_fav';
+export const favs = new Set();
+try { for (const x of JSON.parse(localStorage.getItem(FAV)) || []) favs.add(String(x)); } catch {}
+export function gameTile(g, key, run, changed) {
+  const star = h('button', { class: 'star', type: 'button', onclick: () => {
+    favs.has(key) ? favs.delete(key) : favs.add(key);
+    try { localStorage.setItem(FAV, JSON.stringify([...favs])); } catch {}
+    toast(favs.has(key) ? `${g.name} : ajouté aux favoris.` : `${g.name} : retiré des favoris.`);
+    changed();
+  } }), on = favs.has(key);
+  star.setAttribute('aria-label', `${g.name} en favori`);
+  star.setAttribute('aria-pressed', String(on));
+  star.textContent = on ? '★' : '☆';
+  return h('div', { class: 'cell' }, h('button', { class: 'tile', type: 'button', onclick: run },
+    h('span', { class: 'emo', 'aria-hidden': 'true' }, g.icon), h('b', {}, g.name), h('small', {}, g.sub)), star);
+}
+
 // Boutons d'une étape : [texte, action], le premier est mis en avant.
 export const steps = (el, ...list) => fill(el, list.map(([t, f], i) => h('button', { class: 'btn' + (i ? ' ghost' : ''), onclick: f }, t)));
 

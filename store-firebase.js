@@ -74,7 +74,8 @@ export async function open(config, onError, testUid) {
     },
     // Heure de la dernière chose notée, 0 s'il n'y a rien.
     async lastAt(code) {
-      const one = k => getDocs(query(all(code, k), orderBy('at', 'desc'), limit(1))).then(q => rows(q)[0]?.at || 0);
+      // Un « bien rentré » ou un défi du lendemain ne prolonge pas la soirée.
+      const one = k => getDocs(query(all(code, k), orderBy('at', 'desc'), limit(k === 'messages' ? 25 : 1))).then(q => rows(q).find(x => !['duel', 'geo', 'home'].includes(x.on))?.at || 0);
       return Math.max(...await Promise.all(['drinks', 'foods', 'messages'].map(one)));
     },
     async joinLobby(code, pseudo) {
@@ -101,7 +102,7 @@ export async function open(config, onError, testUid) {
         onSnapshot(all(code, 'members'), q => { s.members = rows(q).map(m => m.pic ? { ...m, pic: toUrl(m.pic) } : m); emit(); }, onError),
         onSnapshot(all(code, 'drinks'), q => { s.drinks = rows(q); emit(); }, onError),
         onSnapshot(all(code, 'foods'), q => { s.foods = rows(q); emit(); }, () => { s.oldRules = true; emit(); }),
-        onSnapshot(query(all(code, 'messages'), orderBy('at', 'desc'), limit(500)), q => { s.messages = rows(q); emit(); },
+        onSnapshot(query(all(code, 'messages'), orderBy('at', 'desc'), limit(800)), q => { s.messages = rows(q); emit(); },
           () => { s.oldRules = true; emit(); }),
       ];
       return () => stops.forEach(f => f());
@@ -148,12 +149,15 @@ export async function open(config, onError, testUid) {
     },
     setFood(code, id, { at }) { bg(updateDoc(sub(code, 'foods', id), { at: Timestamp.fromMillis(at) })); },
     deleteFood(code, id) { bg(deleteDoc(sub(code, 'foods', id))); },
-    async addMessage(code, { text, on, photo }) {
+    // drop : message à remplacer, dans le même envoi.
+    async addMessage(code, { text, on, photo, drop }) {
       const ref = doc(all(code, 'messages')), at = now();
       const b = writeBatch(db);
       b.set(ref, { by: uid, text, photo: !!photo, at, ...(on ? { on } : {}) });
       if (photo) b.set(sub(code, 'photos', ref.id), { by: uid, data: toBytes(photo), at });
+      if (drop) b.delete(sub(code, 'messages', drop));
       bg(b.commit());
+      return ref.id;
     },
     deleteMessage(code, id, photo) { bg(inBatches(messageRefs(code, { id, photo }))); },
     async photo(code, id) {
