@@ -99,7 +99,7 @@ const nextDay = t => { const d = new Date(t - 6 * 3600e3); d.setDate(d.getDate()
 // À clore : j'en suis l'hôte, elle est encore ouverte, on est le lendemain. « Elle continue » repousse au matin suivant.
 const toClose = l => !!l.own && !l.end && !l.gone && Date.now() >= Math.max(nextDay(startOf(l)), prefs.later?.[l.code] || 0);
 const lasted = l => {
-  const min = Math.round((l.end - startOf(l)) / 60e3);
+  const min = Math.floor(l.end / 60e3) - Math.floor(startOf(l) / 60e3);
   return min > 0 ? (min >= 60 ? `${Math.floor(min / 60)}\u00a0h${min % 60 ? '\u00a0' + String(min % 60).padStart(2, '0') : ''}` : `${min}\u00a0min`) : null;
 };
 const day = t => new Date(t).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' });
