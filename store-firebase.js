@@ -67,6 +67,16 @@ export async function open(config, onError, testUid) {
     updateLobby(code, info) { bg(updateDoc(L(code), pack(info))); },
     // Fermer (heure de fin) ou rouvrir (null). La promesse signale un refus de la base.
     setEnd(code, end) { return updateDoc(L(code), pack({ end })); },
+    // Pour l'accueil : où en est une soirée, sans l'ouvrir.
+    async state(code) {
+      const d = await getDocFromServer(L(code));
+      return d.exists() ? { end: d.data().end ? ms(d.data().end) : undefined, own: d.data().owner === uid } : { gone: true };
+    },
+    // Heure de la dernière chose notée, 0 s'il n'y a rien.
+    async lastAt(code) {
+      const one = k => getDocs(query(all(code, k), orderBy('at', 'desc'), limit(1))).then(q => rows(q)[0]?.at || 0);
+      return Math.max(...await Promise.all(['drinks', 'foods', 'messages'].map(one)));
+    },
     async joinLobby(code, pseudo) {
       if (!(await getDocFromServer(L(code))).exists()) throw new Error('not-found');
       if (!(await getDocFromServer(sub(code, 'members', uid))).exists())

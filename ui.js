@@ -74,11 +74,12 @@ export function sheet(title, ...kids) {
   return d;
 }
 
-export function ask(title, text, yes, run) {
+// safe : action réversible, bouton normal au lieu du rouge.
+export function ask(title, text, yes, run, safe) {
   const d = sheet(title, h('p', { class: 'muted' }, text),
     h('div', { class: 'row' },
       h('button', { class: 'btn ghost', onclick: () => d.close() }, 'Annuler'),
-      h('button', { class: 'btn danger', onclick: () => { d.close(); run(); } }, yes)));
+      h('button', { class: 'btn' + (safe ? '' : ' danger'), onclick: () => { d.close(); run(); } }, yes)));
 }
 
 // Réduit une photo en JPEG. Redessiner l'image retire aussi ses données GPS.

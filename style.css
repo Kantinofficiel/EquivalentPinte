@@ -476,3 +476,11 @@ body:has(#pane-chat:not([hidden])) #toast{bottom:calc(152px + env(safe-area-inse
 .menu i{grid-column:1/-1;height:8px;border-radius:4px;background:var(--amb2)}
 .finale .btn{display:flex;align-items:center;justify-content:center;gap:8px}
 @media(max-width:359px){.awards{grid-template-columns:1fr!important}}
+
+/* Soirée de la veille restée ouverte */
+.due{border-color:var(--amb2);background:linear-gradient(180deg,#33270f,var(--card) 75%)}
+.due small{color:var(--amb);font-weight:600}
+.due h2{overflow-wrap:anywhere}
+body{overflow-wrap:break-word}
+.keys b{font-size:clamp(19px,6.4vw,26px)}
+.keys.four-k b{font-size:clamp(17px,5.6vw,22px)}

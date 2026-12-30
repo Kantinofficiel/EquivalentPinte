@@ -42,6 +42,8 @@ export async function open() {
     },
     updateLobby(code, info) { edit(code, l => { l.lobby = tidy({ ...l.lobby, ...info }); }); },
     async setEnd(code, end) { edit(code, l => { l.lobby = tidy({ ...l.lobby, end }); }); },
+    async state(code) { const l = read()[code]; return l ? { end: l.lobby.end, own: l.lobby.owner === uid } : { gone: true }; },
+    async lastAt(code) { const l = read()[code]; return Math.max(0, ...['drinks', 'foods', 'messages'].flatMap(k => list(l?.[k]).map(x => x.at))); },
     async joinLobby(code, pseudo) {
       edit(code, l => { l.members[uid] ??= { name: pseudo, by: uid, at: Date.now() }; });
     },
