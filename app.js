@@ -65,8 +65,8 @@ const onError = e => { console.error(e); toast(explain(e)); };
 
 // ---------- état ----------
 
-// Un pipi est rangé avec les repas, reconnu à son icône : la base n'a pas besoin de nouvelles règles.
-const PEE = '🚽';
+// Pipis et vomis sont rangés avec les repas, reconnus à leur icône : la base n'a pas besoin de nouvelles règles.
+const PEE = '🚽', PUKE = '🤮';
 
 let store;
 let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, span = null, thread = null, peeLog = null, chatView = 'all';
@@ -312,7 +312,7 @@ function enter(c) {
       return;
     }
     const first = !data, wasClosed = closed();
-    data = { ...d, foods: d.foods.filter(f => f.icon !== PEE), pees: d.foods.filter(f => f.icon === PEE), messages: [...d.messages].sort((a, b) => a.at - b.at) };
+    data = { ...d, foods: d.foods.filter(f => f.icon !== PEE && f.icon !== PUKE), pees: d.foods.filter(f => f.icon === PEE), pukes: d.foods.filter(f => f.icon === PUKE), messages: [...d.messages].sort((a, b) => a.at - b.at) };
     if (!mine().some(m => m.id === active)) active = (mine().find(m => m.id === selfId()) || mine()[0])?.id ?? null;
     if (first || !$('lobby')) shell();
     if (!first && wasClosed !== closed() && tab === 'drink') scrollTo(0, 0);
@@ -521,7 +521,7 @@ function notifSheet() {
 
 const dueNow = () => toClose({ ...data.lobby, code, own: isOwner() });
 function drawDrink() {
-  if (same($('pane-drink'), data.members, data.drinks, data.foods, data.pees, active, closed() && [data.lobby, data.messages], dueNow())) return;
+  if (same($('pane-drink'), data.members, data.drinks, data.foods, data.pees, data.pukes, active, closed() && [data.lobby, data.messages], dueNow())) return;
   for (const id of ['people', 'meter', 'adding', 'mylog']) $(id).hidden = closed();
   drawRecap();
   $('due-in').hidden = !dueNow();
@@ -531,6 +531,7 @@ function drawDrink() {
     h('button', { class: 'btn ghost', onclick: () => { snooze(code); refresh(); } }, 'Elle continue')));
   if (closed()) return;
   fill($('pee-n'), peesOf(active));
+  fill($('puke-n'), pukesOf(active).length);
   const me = mine();
   if (!me.length) {
     fill($('people'), h('p', { class: 'note grow' }, 'Tu ne fais plus partie de cette soirée.'),
@@ -583,6 +584,7 @@ function drawRecap() {
   if (!closed()) return ['recap-top', 'talk-head', 'talk-list', 'recap-rest'].forEach(id => fill($(id)));
   const l = data.lobby, n = data.drinks.length, people = stats(), byEp = ranked(people, RANKS[0]);
   const place = v => byEp.findIndex(x => x.n === v), me = people.find(p => p.id === selfId());
+  const sick = me ? pukesOf(me.id) : [];
   const go = (id, by) => () => { if (by) rankBy = by; openTab(id); };
   const head = (title, label, run) => h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, title), label && h('button', { class: 'link', onclick: run }, label));
   const key = (v, label) => h('p', {}, h('b', {}, v), h('small', {}, label));
@@ -623,10 +625,11 @@ function drawRecap() {
     top.length > 0 ? h('section', {}, head('Le podium', people.length > 3 && 'Classement complet', go('rank', 'ep')), h('div', { class: 'podium' }, step(top[1]), step(top[0]), step(top[2])))
       : h('p', { class: 'empty' }, 'Une soirée sans un seul verre. Respect. 😇'),
 
-    me && h('section', {}, head('Ta soirée', me.drinks.length + me.foods + me.pees > 0 && 'Le détail', () => memberSheet(me.id)), h('div', { class: 'card' },
+    me && h('section', {}, head('Ta soirée', me.drinks.length + me.foods + me.pees + sick.length > 0 && 'Le détail', () => memberSheet(me.id)), h('div', { class: 'card' },
       h('p', {}, me.ep > 0 ? [h('b', {}, `${nth(place(me.ep))} sur ${people.length}`), `, ${tierOf(me.ep).emoji} ${tierOf(me.ep).title}`] : 'Pas un verre de la soirée. 😇'),
       h('div', { class: 'keys four-k' }, key(fmt1(me.ep), 'EP'), key(me.drinks.length, me.drinks.length > 1 ? 'verres' : 'verre'), key(g2(me.bac), 'g/L au pic'), key(me.pees, me.pees > 1 ? 'pipis' : 'pipi')),
-      mineTop && h('p', { class: 'muted' }, `Ta boisson : ${mineTop[0]}${mineTop[1] > 1 ? `, ${mineTop[1]} fois` : ''}.`))));
+      mineTop && h('p', { class: 'muted' }, `Ta boisson : ${mineTop[0]}${mineTop[1] > 1 ? `, ${mineTop[1]} fois` : ''}.`),
+      sick.length > 0 && h('p', { class: 'muted' }, `${sick.length}\u00a0${sick.length > 1 ? 'vomis' : 'vomi'} : ${PUKES.map(([n, , k]) => [k.toLowerCase(), sick.filter(x => x.name === n).length]).filter(x => x[1]).map(([k, x]) => (sick.length > 1 ? x + '\u00a0' : '') + k + (x > 1 && !k.endsWith('s') ? 's' : '')).join(', ')}.`))));
 
   // Les derniers messages du chat, avec de quoi répondre sans quitter le bilan.
   const msgs = chatMsgs();
@@ -664,11 +667,11 @@ function shareRecap() {
 }
 function closeSheet(c) {
   const name = (code === c ? data.lobby : prefs.lobbies.find(x => x.code === c)).name;
-  ask(`Clore « ${name} »\u00a0?`, 'Plus personne ne pourra ajouter de verre, de repas ni de pipi. Tout reste dans l’historique : scores, courbes, fil, chat et photos. Tu pourras la rouvrir.', 'Clore', async () => {
+  ask(`Clore « ${name} »\u00a0?`, 'Plus personne ne pourra ajouter de verre, de repas, de pipi ni de vomi. Tout reste dans l’historique : scores, courbes, fil, chat et photos. Tu pourras la rouvrir.', 'Clore', async () => {
     if (code !== c) toast('Clôture en cours…');
     try {
       const l = code === c ? data.lobby : prefs.lobbies.find(x => x.code === c);
-      const last = code === c ? Math.max(0, ...[data.drinks, data.foods, data.pees, data.messages].flat().map(x => x.at)) : await store.lastAt(c);
+      const last = code === c ? Math.max(0, ...[data.drinks, data.foods, data.pees, data.pukes, data.messages].flat().map(x => x.at)) : await store.lastAt(c);
       // Close le lendemain : la fin est la dernière chose notée, pas l'heure du réveil.
       const now = Date.now(), end = last ? (now - last > 2 * 3600e3 ? last : now) : now >= nextDay(startOf(l)) ? Math.min(now, startOf(l)) : now;
       store.setEnd(c, end).catch(onLink);
@@ -679,15 +682,18 @@ function closeSheet(c) {
 }
 function reopen() { store.setEnd(code, null).catch(onLink); toast('Soirée rouverte.'); }
 
-// Verres et repas mélangés, du plus récent au plus ancien. Un repas a une taille, un verre a un volume.
-const both = () => [...data.drinks, ...data.foods].sort((a, b) => b.at - a.at);
+// Verres, repas et vomis mélangés, du plus récent au plus ancien. Un repas a une taille, un verre a un volume.
+const both = () => [...data.drinks, ...data.foods, ...data.pukes].sort((a, b) => b.at - a.at);
 const journal = id => both().filter(x => x.m === id);
 const peesOf = id => data.pees.filter(p => p.m === id).length;
+const pukesOf = id => data.pukes.filter(p => p.m === id);
 const isFood = x => x.size != null;
 const SIZE = { 1: 'Grignotage', 2: 'Repas' };
 
 const canEdit = d => d.by === store.uid || d.m === selfId();
 const canDelete = d => !(d.m && closed()) && (isOwner() || (d.m ? canEdit(d) : (d.from || d.by) === store.uid));
+// Ce qui précise un ajout : volume et degré d'un verre, taille d'un repas, rien pour un pipi ou un vomi.
+const detail = d => (!isFood(d) ? spec(d) : d.icon === PEE || d.icon === PUKE ? null : SIZE[d.size]);
 const spec = d => `${fmt(d.vol)}\u00a0cl à ${fmt(d.abv)}\u00a0%`;
 function removeDrink(d) {
   const c = code;
@@ -697,12 +703,12 @@ function removeDrink(d) {
 function removeFood(f) {
   const c = code;
   store.deleteFood(c, f.id);
-  toast(f.icon === PEE ? 'Pipi supprimé.' : 'Repas supprimé.', canEdit(f) && { label: 'Annuler', run: () => store.addFood(c, f.m, f, f) });
+  toast(f.icon === PEE ? 'Pipi supprimé.' : f.icon === PUKE ? 'Vomi supprimé.' : 'Repas supprimé.', canEdit(f) && { label: 'Annuler', run: () => store.addFood(c, f.m, f, f) });
 }
 const remove = x => isFood(x) ? removeFood(x) : removeDrink(x);
 const row = (d, del) => h('li', { class: 'item' },
   del && canEdit(d) && !closed() ? h('button', { class: 'time', 'aria-label': `Changer l’heure, ${when(d.at)}`, onclick: () => timeSheet(d) }, when(d.at)) : h('time', {}, when(d.at)),
-  h('span', { class: 'grow' }, h('b', {}, d.name), d.icon !== PEE && h('small', {}, isFood(d) ? SIZE[d.size] : spec(d))),
+  h('span', { class: 'grow' }, h('b', {}, d.name), detail(d) && h('small', {}, detail(d))),
   isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
   del && canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')));
 
@@ -748,15 +754,21 @@ function eat(name, icon, size) {
   toast(`${nameOf(active)} : ${name} ${icon}`, { label: 'Annuler', run: () => store.deleteFood(c, id) });
 }
 const PEES = [['Petit pipi', '💧', 'Petit'], ['Pipi moyen', '💦', 'Moyen'], ['Gros pipi', '🌊', 'Gros']];
-function pee() {
+const PUKES = [['Vomi technique', '🎯', 'Technique'], ['Vomi maîtrisé', '😎', 'Maîtrisé'], ['Vomi subi', '🌪️', 'Subi']];
+const pee = () => tally('Pipi', PEES, PEE, () => data.pees);
+const puke = () => tally('Vomi', PUKES, PUKE, () => data.pukes,
+  h('p', { class: 'note' }, 'De l’eau par petites gorgées, et on ne laisse pas la personne seule. Elle ne répond plus ou respire mal\u00a0? Allonge-la sur le côté et appelle le ', h('a', { href: 'tel:112' }, '112'), '.'),
+  h('p', { class: 'muted' }, 'Vomir ne fait pas redescendre l’alcoolémie : ce qui est passé dans le sang y reste. La courbe ne change pas.'));
+// Un choix, noté d'un geste, et la liste de ce qui est déjà noté.
+function tally(title, kinds, ico, rows, ...notes) {
   if (!active) { toast('Rejoins d’abord la soirée.'); return; }
   const id = active, log = h('div', { class: 'f' });
   const draw = () => {
-    const list = data.pees.filter(p => p.m === id).sort((a, b) => b.at - a.at);
+    const list = rows().filter(p => p.m === id).sort((a, b) => b.at - a.at);
     fill(log, list.length > 0 && [h('span', { class: 'lab' }, `Déjà ${list.length} ce soir`), h('ul', { class: 'list' }, list.map(p => row(p, true)))]);
   };
-  const d = sheet('Pipi de ' + nameOf(id), h('div', { class: 'pees' }, PEES.map(([name, emo, label]) =>
-    h('button', { class: 'btn ghost', onclick: () => { d.close(); eat(name, PEE, 1); } }, h('span', { 'aria-hidden': 'true' }, emo), label))), log);
+  const d = sheet(`${title} de ${nameOf(id)}`, h('div', { class: 'pees' }, kinds.map(([name, emo, label]) =>
+    h('button', { class: 'btn ghost', onclick: () => { d.close(); eat(name, ico, 1); } }, h('span', { 'aria-hidden': 'true' }, emo), label))), notes, log);
   peeLog = draw;
   d.addEventListener('close', () => { peeLog = null; });
   draw();
@@ -824,8 +836,8 @@ function drinkPane() {
   draw();
   // Sous le total, toujours visibles : pas besoin de descendre sous les boissons.
   const quickActs = h('div', { class: 'grid acts' },
-    h('button', { class: 'item eat', id: 'pee', onclick: pee }, h('span', { class: 'emo', 'aria-hidden': 'true' }, PEE), h('b', { class: 'grow' }, 'Pipi'), h('span', { class: 'val' }, h('b', { id: 'pee-n' }, '0'))),
-    h('button', { class: 'item eat', id: 'ate', onclick: foodSheet }, h('span', { class: 'emo', 'aria-hidden': 'true' }, '🍽️'), h('b', { class: 'grow' }, 'J’ai mangé')));
+    [['pee', PEE, 'Pipi', pee, true], ['puke', PUKE, 'Vomi', puke, true], ['ate', '🍽️', 'Mangé', foodSheet]].map(([id, e, label, run, n]) =>
+      h('button', { class: 'item eat', id, onclick: run }, h('span', { class: 'emo', 'aria-hidden': 'true' }, e), h('b', {}, label), n && h('b', { class: 'n', id: id + '-n' }, '0'))));
   return [quickActs, h('div', { class: 'searchbox' }, icon('search'), q), cats, seg, out, quick, mix];
 }
 
@@ -1025,7 +1037,7 @@ function drawChat() {
 // ---------- fil des verres ----------
 
 function drawFeed() {
-  if (same($('pane-feed'), data.drinks, data.foods, data.members, data.messages.filter(m => m.on), data.oldRules, closed())) return;
+  if (same($('pane-feed'), data.drinks, data.foods, data.pukes, data.members, data.messages.filter(m => m.on), data.oldRules, closed())) return;
   const rows = both().slice(0, 80);
   fill($('pane-feed'), rulesNote(),
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Fil de la soirée'),
@@ -1037,7 +1049,7 @@ function drawFeed() {
           h('div', { class: 'post-top' },
             avatar(who(d.m)), h('span', { class: 'grow' }, h('b', {}, nameOf(d.m)), h('small', {}, when(d.at))),
             isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, '+', h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP')),
-          h('p', {}, d.name, h('small', {}, isFood(d) ? SIZE[d.size] : spec(d))),
+          h('p', {}, d.name, detail(d) && h('small', {}, detail(d))),
           cs.filter(c => c.photo).slice(-1).map(photo),
           cs.slice(-2).map(c => h('p', { class: 'cmt' }, h('b', {}, nameOf(c.by)), ' ', c.text || '📷 photo')),
           h('div', { class: 'post-act' },
@@ -1052,7 +1064,7 @@ function threadSheet(id) {
   const list = h('div', { class: 'thread' });
   thread = Object.assign(() => { const cs = comments(id); fill(list, cs.length ? h('ul', { class: 'msgs' }, cs.map(bubble('thread' + id))) : h('p', { class: 'empty' }, 'Premier commentaire ?')); }, { id });
   thread();
-  sheet(nameOf(d.m), h('p', {}, d.name, h('small', {}, (isFood(d) ? SIZE[d.size] : spec(d)) + ' · ' + when(d.at))), list,
+  sheet(nameOf(d.m), h('p', {}, d.name, h('small', {}, [detail(d), when(d.at)].filter(Boolean).join(' · '))), list,
     composer({ id: 'cmt', hint: 'Ton commentaire', on: id, send: m => store.addMessage(code, m) }))
     .addEventListener('close', () => { thread = null; });
 }
@@ -1060,9 +1072,9 @@ function threadSheet(id) {
 // ---------- courbes ----------
 
 function drawCurves() {
-  if (same($('pane-curve'), data.members, data.drinks, data.foods, data.pees, data.lobby.start, focus, span, innerWidth, Math.floor(Date.now() / 60e3))) return;
+  if (same($('pane-curve'), data.members, data.drinks, data.foods, data.pees, data.pukes, data.lobby.start, focus, span, innerWidth, Math.floor(Date.now() / 60e3))) return;
   curves($('pane-curve'), {
-    members: data.members, drinks: data.drinks.filter(d => data.members.some(m => m.id === d.m)), foods: data.foods, pees: data.pees, start: data.lobby.start,
+    members: data.members, drinks: data.drinks.filter(d => data.members.some(m => m.id === d.m)), foods: data.foods, pees: [...data.pees, ...data.pukes], start: data.lobby.start,
     me: selfId(), focus, onFocus: id => { focus = id; drawCurves(); }, span, onSpan: v => { span = v; drawCurves(); }, onProfile: () => profileSheet(),
   });
 }

@@ -50,7 +50,9 @@ export function toast(text, action) {
   fill(el, h('span', {}, text), action && h('button', {
     onclick: () => { el.classList.remove('on'); action.run(); },
   }, action.label));
-  // Repasse au premier plan, même au-dessus d'un panneau ouvert.
+  // Dans le panneau ouvert, s'il y en a un : dehors, « Annuler » ne serait pas cliquable.
+  const top = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body;
+  if (el.parentNode !== top) top.append(el);
   try { el.hidePopover(); el.showPopover(); } catch {}
   el.classList.add('on');
   clearTimeout(toastTimer);
@@ -67,6 +69,8 @@ export function sheet(title, ...kids) {
   d.addEventListener('close', () => {
     // Le bandeau a pu être placé dans ce panneau : il doit lui survivre.
     if (bannerEl && d.contains(bannerEl)) document.body.append(bannerEl);
+    const t = $('toast');
+    if (d.contains(t)) { document.body.append(t); try { t.showPopover(); } catch {} }
     d.remove();
   });
   document.body.append(d);

@@ -244,6 +244,11 @@ details.card{padding-block:6px}
 .chart .meal{font-size:17px}
 .item.eat{min-height:52px;padding-block:6px;background:var(--card2);border-color:#42526e}
 .item.eat:active{background:#33435f}
+.grid.acts{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.acts .eat{display:flex;gap:7px;justify-content:center;padding-inline:6px;min-height:56px}
+.acts .emo{font-size:22px;width:auto}
+.acts .n{color:var(--amb);font-variant-numeric:tabular-nums}
+@media(max-width:350px){.acts .eat{gap:4px;font-size:15px}.acts .emo{font-size:18px}}
 .chart .dash{stroke-dasharray:6 6}
 .chart .fan{stroke:none;fill-opacity:.2}
 .chart .cross{stroke:#c5d0e0}
@@ -488,3 +493,5 @@ body:has(#pane-chat:not([hidden])) #toast{bottom:calc(152px + env(safe-area-inse
 body{overflow-wrap:break-word}
 .keys b{font-size:clamp(19px,6.4vw,26px)}
 .keys.four-k b{font-size:clamp(17px,5.6vw,22px)}
+
+.note a[href^=tel]{color:var(--amb);font-weight:700}
