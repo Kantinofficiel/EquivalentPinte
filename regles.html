@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Règles Firebase · EP Tracker</title>
+<style>
+  :root{color-scheme:dark}
+  body{margin:0 auto;max-width:640px;padding:24px 16px 48px;background:#0b0f19;color:#f8fafc;font:16px/1.5 system-ui,sans-serif}
+  h1{font-size:24px;margin:0 0 12px}
+  ol{padding-left:22px;margin:0 0 18px}
+  li{margin:6px 0}
+  button,a.btn{display:block;width:100%;box-sizing:border-box;min-height:52px;border:0;border-radius:14px;font:600 17px system-ui,sans-serif;text-align:center;line-height:52px;text-decoration:none;margin:10px 0;cursor:pointer}
+  button{background:#f59e0b;color:#1c1203}
+  a.btn{background:#212d42;color:#f8fafc}
+  textarea{width:100%;box-sizing:border-box;height:50vh;margin-top:10px;padding:12px;border-radius:14px;border:1px solid #2b3850;background:#182234;color:#a3b1c6;font:12px/1.45 ui-monospace,monospace}
+</style>
+<h1>Règles Firebase</h1>
+<ol>
+  <li>Touche « Copier les règles ».</li>
+  <li>Ouvre Firebase, efface tout l’ancien texte et colle.</li>
+  <li>Touche « Publier ».</li>
+</ol>
+<button id="copy" disabled>Chargement…</button>
+<a class="btn" href="https://console.firebase.google.com/project/equivalentpinte/firestore/rules" target="_blank" rel="noopener">Ouvrir Firebase</a>
+<textarea id="text" readonly aria-label="Texte des règles"></textarea>
+<script>
+  const copy = document.getElementById('copy'), text = document.getElementById('text');
+  fetch('firestore.rules', { cache: 'no-store' }).then(r => { if (!r.ok) throw r; return r.text(); }).then(t => {
+    text.value = t;
+    copy.disabled = false;
+    copy.textContent = 'Copier les règles';
+  }).catch(() => { copy.textContent = 'Chargement impossible, recharge la page'; });
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(text.value); }
+    catch { text.focus(); text.select(); document.execCommand('copy'); }
+    copy.textContent = 'Copié ✓';
+    setTimeout(() => { copy.textContent = 'Copier les règles'; }, 2500);
+  };
+</script>
+</html>
