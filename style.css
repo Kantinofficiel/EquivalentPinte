@@ -430,3 +430,6 @@ body:has(#pane-chat:not([hidden])) #toast{bottom:calc(152px + env(safe-area-inse
 .buzz button{height:110px;border-radius:20px;background:var(--c);color:#fff;font-size:20px;display:grid;place-items:center;align-content:center;gap:4px;touch-action:manipulation}
 .buzz b{font-size:20px}
 .buzz .on{box-shadow:0 0 0 5px #fff}
+
+.medal{width:34px;text-align:center;font-size:24px;font-weight:700}
+.stats small{display:block}

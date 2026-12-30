@@ -90,7 +90,14 @@ const mine = () => data.members.filter(m => m.by === store.uid || m.id === selfI
 const who = id => data.members.find(m => m.id === id) || { name: 'Parti' };
 const nameOf = id => data.members.find(m => m.id === id)?.name || 'Parti';
 const isOwner = () => data.lobby.owner === store.uid;
+// Soirée fermée par l'hôte : les compteurs sont figés, tout le reste se consulte.
+const closed = () => !!data?.lobby.end;
+const CLOSED = 'La soirée est fermée.';
 const startOf = l => l.start || l.at;
+const lasted = l => {
+  const min = Math.round((l.end - startOf(l)) / 60e3);
+  return min > 0 ? (min >= 60 ? `${Math.floor(min / 60)}\u00a0h${min % 60 ? '\u00a0' + String(min % 60).padStart(2, '0') : ''}` : `${min}\u00a0min`) : null;
+};
 const day = t => new Date(t).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' });
 const hour = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
@@ -193,7 +200,7 @@ function home(prefill = '') {
 
   document.title = 'EP Tracker';
   const byDate = [...prefs.lobbies].sort((a, b) => startOf(b) - startOf(a));
-  const live = l => !l.gone && startOf(l) > Date.now() - 18 * 3600e3;
+  const live = l => !l.gone && !l.end && startOf(l) > Date.now() - 18 * 3600e3;
   const now = byDate.filter(live), past = byDate.filter(l => !live(l));
 
   fill($('app'),
@@ -218,15 +225,19 @@ function home(prefill = '') {
 const partyRow = l => h('li', {}, h('button', { class: 'item', onclick: () => l.gone ? goneSheet(l) : enter(l.code) },
   logo(l),
   h('span', { class: 'grow' }, h('b', {}, l.name),
-    h('small', {}, [day(startOf(l)) + ' à ' + hour(startOf(l)), l.place].filter(Boolean).join(' · ')),
+    h('small', {}, [day(startOf(l)) + ' à ' + hour(startOf(l)), l.end && lasted(l), l.place].filter(Boolean).join(' · ')),
     l.n > 0 && h('small', {}, `${l.n} ${l.n > 1 ? 'personnes' : 'personne'} · ${fmt1(l.total)}\u00a0EP en tout, ${fmt1(l.me)} pour toi`)),
   icon('chev')));
 
 function goneSheet(l) {
-  const d = sheet(l.name, h('p', {}, 'La personne qui l’a créée a supprimé cette soirée. Il ne reste que ce résumé.'),
+  const d = sheet(l.name, h('p', {}, 'Cette soirée a été supprimée. Il ne reste que ce résumé.'),
+    l.top?.length > 0 && podium(l.top),
     h('p', { class: 'muted' }, `${day(startOf(l))} · ${fmt1(l.total || 0)}\u00a0EP en tout, ${fmt1(l.me || 0)} pour toi`),
     h('button', { class: 'btn ghost', onclick: () => { d.close(); prefs.lobbies = prefs.lobbies.filter(x => x.code !== l.code); savePrefs(); home(); } }, 'Retirer de l’historique'));
 }
+
+const podium = top => h('ol', { class: 'list' }, top.map(([name, v], i) => h('li', { class: 'item' },
+  h('span', { class: 'medal' }, ['🥇', '🥈', '🥉'][i] || i + 1), h('span', { class: 'grow' }, h('b', {}, name)), h('span', { class: 'val' }, h('b', {}, fmt1(v)), '\u00a0EP'))));
 
 const foot = () => h('footer', {},
   h('p', {}, 'Une pinte de 50\u00a0cl à 10\u00a0% = 10\u00a0EP, soit 5\u00a0cl d’alcool pur.'),
@@ -253,31 +264,41 @@ function enter(c) {
   stopWatch = store.watch(c, d => {
     if (code !== c) return;
     if (d.gone) {
+      clearTimeout(rememberLater);
       prefs.lobbies = prefs.lobbies.map(l => l.code === c ? { ...l, gone: true } : l);
       savePrefs();
       home();
       toast('Cette soirée a été supprimée.');
       return;
     }
-    const first = !data;
+    const first = !data, wasClosed = closed();
     data = { ...d, foods: d.foods.filter(f => f.icon !== PEE), pees: d.foods.filter(f => f.icon === PEE), messages: [...d.messages].sort((a, b) => a.at - b.at) };
     if (!mine().some(m => m.id === active)) active = (mine().find(m => m.id === selfId()) || mine()[0])?.id ?? null;
     if (first || !$('lobby')) shell();
     remember();
     refresh();
     notify();
+    if (!first && wasClosed !== closed() && !isOwner()) banner(logo(data.lobby), closed() ? 'Soirée fermée' : 'Soirée rouverte', closed() ? 'Le bilan est prêt.' : 'On peut de nouveau noter ses verres.', () => { document.querySelectorAll('dialog[open]').forEach(x => x.close()); openTab('drink'); });
   });
 }
 
+const standings = () => data.members.map(m => [m.name, totalOf(m.id)]).sort((a, b) => b[1] - a[1]);
+
 // L'historique garde l'essentiel sur ce téléphone, même sans réseau.
-function remember() {
+let rememberLater;
+function remember(sure) {
+  clearTimeout(rememberLater);
+  if (!data) return;
   const l = data.lobby;
   const x = {
-    code, name: l.name, at: l.at, start: l.start, place: l.place, emoji: l.emoji, logo: l.logo,
+    code, name: l.name, at: l.at, start: l.start, end: l.end, place: l.place, emoji: l.emoji, logo: l.logo,
     n: data.members.length, total: sumEp(data.drinks), me: sumEp(data.drinks.filter(d => d.m === selfId())),
+    top: standings().slice(0, 20),
   };
   const old = prefs.lobbies.find(p => p.code === code);
   if (old && JSON.stringify(old) === JSON.stringify({ ...x })) return;
+  // Une soirée qu'on supprime se vide avant de disparaître : on attend avant de croire à une baisse.
+  if (!sure && old && (x.total < old.total || x.n < old.n)) { rememberLater = setTimeout(() => remember(true), 8000); return; }
   prefs.lobbies = [x, ...prefs.lobbies.filter(p => p.code !== code)].slice(0, 100);
   savePrefs();
 }
@@ -295,7 +316,8 @@ function shell() {
       h('div', { id: 'pane-drink' },
         h('section', { id: 'people', class: 'people', 'aria-label': 'Participants' }),
         h('section', { id: 'meter', class: 'card meter' }),
-        drinkPane(), h('div', { id: 'mylog' })),
+        h('section', { id: 'recap', hidden: true }),
+        h('div', { id: 'adding' }, drinkPane()), h('div', { id: 'mylog' })),
       h('div', { id: 'pane-feed', hidden: true }),
       h('div', { id: 'pane-chat', hidden: true },
         h('div', { class: 'seg', id: 'chat-view' }), h('div', { id: 'chat-list' }),
@@ -332,7 +354,9 @@ function refresh() {
   const l = data.lobby;
   document.title = l.name + ' · EP Tracker';
   if (!same($('title'), l)) fill($('title'), logo(l), h('span', { class: 'grow' }, h('b', {}, l.name),
-    h('small', {}, `${hour(startOf(l))}${l.place ? ' · ' + l.place : ''} · ${code}`)));
+    h('small', {}, `${l.end ? 'Fermée' : hour(startOf(l))}${l.place ? ' · ' + l.place : ''} · ${code}`)));
+
+  if (!same($('tab-drink'), closed())) fill($('tab-drink'), h('span', { 'aria-hidden': 'true' }, closed() ? '🏁' : '🍺'), closed() ? 'Bilan' : 'Boire');
 
   if (tab === 'drink') drawDrink();
   if (tab === 'feed') drawFeed();
@@ -435,10 +459,13 @@ function notifSheet() {
 // ---------- boire ----------
 
 function drawDrink() {
-  if (same($('pane-drink'), data.members, data.drinks, data.foods, data.pees, active)) return;
+  if (same($('pane-drink'), data.members, data.drinks, data.foods, data.pees, active, startOf(data.lobby), data.lobby.end, closed() && data.messages.length)) return;
+  $('adding').hidden = closed();
+  drawRecap();
   fill($('pee-n'), peesOf(active));
   const me = mine();
   if (!me.length) {
+    closed() ? fill($('people'), h('p', { class: 'note grow' }, 'Tu consultes cette soirée.'), h('button', { class: 'btn', onclick: pickSheet }, 'J’y étais')) :
     fill($('people'), h('p', { class: 'note grow' }, 'Tu ne fais plus partie de cette soirée.'),
       h('button', { class: 'btn', onclick: () => store.joinLobby(code, prefs.pseudo || 'Moi').catch(onError) }, 'Revenir'));
     fill($('meter'));
@@ -453,7 +480,7 @@ function drawDrink() {
       }, avatar(m), h('span', {}, m.name), h('b', {}, fmt(totalOf(m.id))))),
       others.map(m => h('button', { class: 'chip other', 'aria-label': `Voir la fiche de ${m.name}`, onclick: () => memberSheet(m.id) },
         avatar(m), h('span', {}, m.name), h('b', {}, fmt(totalOf(m.id))))),
-      h('button', { class: 'chip add', onclick: guestSheet }, icon('plus'), 'Ajouter'));
+      !closed() && h('button', { class: 'chip add', onclick: guestSheet }, icon('plus'), 'Ajouter'));
 
     const v = totalOf(active), t = tierOf(v);
     fill($('meter'),
@@ -474,9 +501,44 @@ function drawDrink() {
   fill($('mylog'), h('section', {},
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, active ? 'Journal de ' + nameOf(active) : 'Journal'),
       own.length > 0 && h('span', { class: 'muted' }, own.length + (own.length > 1 ? ' verres' : ' verre'))),
-    log.length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant. Santé\u00a0! 🥂') :
+    log.length === 0 ? h('p', { class: 'empty' }, closed() ? 'Aucun verre noté.' : 'Aucun verre pour l’instant. Santé\u00a0! 🥂') :
       h('ul', { class: 'list' }, log.map(d => row(d, true)))));
 }
+
+// ---------- soirée fermée ----------
+
+function drawRecap() {
+  $('recap').hidden = !closed();
+  if (!closed()) return;
+  const l = data.lobby, top = standings().filter(x => x[1] > 0), n = data.drinks.length, photos = data.messages.filter(m => m.photo).length;
+  const count = {};
+  data.drinks.forEach(d => { count[d.name] = (count[d.name] || 0) + 1; });
+  const star = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+  const stat = (v, label) => h('p', {}, h('b', {}, v), h('small', {}, label));
+  fill($('recap'), h('div', { class: 'card' },
+    h('h2', {}, 'Bilan de la soirée'),
+    h('p', { class: 'muted' }, `${day(startOf(l))}, de ${hour(startOf(l))} à ${hour(l.end)}. Les compteurs sont figés, le chat et les photos restent ouverts.`),
+    h('div', { class: 'stats' },
+      lasted(l) && stat(lasted(l), 'de soirée'), stat(data.members.length, data.members.length > 1 ? 'personnes' : 'personne'),
+      stat(n, n > 1 ? 'verres' : 'verre'), stat(fmt1(sumEp(data.drinks)), 'EP en tout'),
+      stat(data.pees.length, data.pees.length > 1 ? 'pipis' : 'pipi'), stat(photos, photos > 1 ? 'photos' : 'photo')),
+    star && star[1] > 1 && h('p', {}, 'Boisson de la soirée : ', h('b', {}, star[0]), `, ${star[1]} fois.`),
+    top.length > 0 && podium(top.slice(0, 3)),
+    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => openTab('rank') }, 'Classements'), h('button', { class: 'btn ghost', onclick: () => openTab('curve') }, 'Courbes')),
+    isOwner() && h('button', { class: 'btn ghost', onclick: reopen }, 'Rouvrir la soirée')));
+}
+function closeSheet() {
+  const c = code;
+  ask('Fermer la soirée\u00a0?', 'Plus personne ne pourra ajouter de verre, de repas ni de pipi. Tout reste dans l’historique : scores, courbes, fil, chat et photos. Tu pourras la rouvrir.', 'Fermer', () => {
+    // Fermée le lendemain : la fin est la dernière chose notée, pas l'heure du réveil.
+    const last = Math.max(0, ...[data.drinks, data.foods, data.pees, data.messages].flat().map(x => x.at));
+    const end = last && Date.now() - last > 2 * 3600e3 ? last : Date.now();
+    store.setEnd(c, end).catch(onLink);
+    openTab('drink');
+    toast('Soirée fermée. Elle est dans ton historique.');
+  });
+}
+function reopen() { store.setEnd(code, null).catch(onLink); toast('Soirée rouverte.'); }
 
 // Verres et repas mélangés, du plus récent au plus ancien. Un repas a une taille, un verre a un volume.
 const both = () => [...data.drinks, ...data.foods].sort((a, b) => b.at - a.at);
@@ -486,7 +548,7 @@ const isFood = x => x.size != null;
 const SIZE = { 1: 'Grignotage', 2: 'Repas' };
 
 const canEdit = d => d.by === store.uid || d.m === selfId();
-const canDelete = d => isOwner() || (d.m ? canEdit(d) : (d.from || d.by) === store.uid);
+const canDelete = d => !(d.m && closed()) && (isOwner() || (d.m ? canEdit(d) : (d.from || d.by) === store.uid));
 const spec = d => `${fmt(d.vol)}\u00a0cl à ${fmt(d.abv)}\u00a0%`;
 function removeDrink(d) {
   const c = code;
@@ -500,7 +562,7 @@ function removeFood(f) {
 }
 const remove = x => isFood(x) ? removeFood(x) : removeDrink(x);
 const row = (d, del) => h('li', { class: 'item' },
-  del && canEdit(d) ? h('button', { class: 'time', 'aria-label': `Changer l’heure, ${when(d.at)}`, onclick: () => timeSheet(d) }, when(d.at)) : h('time', {}, when(d.at)),
+  del && canEdit(d) && !closed() ? h('button', { class: 'time', 'aria-label': `Changer l’heure, ${when(d.at)}`, onclick: () => timeSheet(d) }, when(d.at)) : h('time', {}, when(d.at)),
   h('span', { class: 'grow' }, h('b', {}, d.name), d.icon !== PEE && h('small', {}, isFood(d) ? SIZE[d.size] : spec(d))),
   isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
   del && canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')));
@@ -528,6 +590,7 @@ function timeSheet(d) {
 
 // ago : part du verre déjà bue (0 = je commence, 0.5 = en cours, 1 = fini à l'instant).
 function drink(d, ago = 0) {
+  if (closed()) { toast(CLOSED); return false; }
   if (!active) { toast('Rejoins d’abord la soirée.'); return false; }
   if (!validDrink(d)) { toast('Vérifie le volume et le degré.'); return false; }
   const c = code, name = nameOf(active);
@@ -539,6 +602,7 @@ function drink(d, ago = 0) {
 }
 
 function eat(name, icon, size) {
+  if (closed()) { toast(CLOSED); return; }
   if (!active) { toast('Rejoins d’abord la soirée.'); return; }
   if (data.oldRules) { toast(OLD_RULES); return; }
   const c = code, id = store.addFood(c, active, { name, icon, size });
@@ -822,7 +886,7 @@ function drawChat() {
 // ---------- fil des verres ----------
 
 function drawFeed() {
-  if (same($('pane-feed'), data.drinks, data.foods, data.members, data.messages.filter(m => m.on), data.oldRules)) return;
+  if (same($('pane-feed'), data.drinks, data.foods, data.members, data.messages.filter(m => m.on), data.oldRules, closed())) return;
   const rows = both().slice(0, 80);
   fill($('pane-feed'), rulesNote(),
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Fil de la soirée'),
@@ -830,7 +894,7 @@ function drawFeed() {
     rows.length === 0 ? h('p', { class: 'empty' }, 'Personne n’a encore bu. Santé\u00a0! 🥂') :
       h('ul', { class: 'list' }, rows.map(d => {
         const cs = comments(d.id);
-        return keep('feed', d.id, [d, nameOf(d.m), who(d.m).pic?.length, cs.map(c => [c, nameOf(c.by)])], () => h('li', { class: 'card post' },
+        return keep('feed', d.id, [closed(), d, nameOf(d.m), who(d.m).pic?.length, cs.map(c => [c, nameOf(c.by)])], () => h('li', { class: 'card post' },
           h('div', { class: 'post-top' },
             avatar(who(d.m)), h('span', { class: 'grow' }, h('b', {}, nameOf(d.m)), h('small', {}, when(d.at))),
             isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, '+', h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP')),
@@ -875,8 +939,18 @@ const levelOf = m => LEVELS.find(l => l.lvl === m.lvl);
 
 // Avant d'entrer : quelqu'un porte déjà un nom proche ? C'est peut-être moi.
 async function arrive(c) {
-  const { inside, members } = await store.peek(c);
+  const { inside, members, closed: over } = await store.peek(c);
   const join = async () => { await store.joinLobby(c, prefs.pseudo); enter(c); welcome(c); };
+  if (over) {
+    if (inside) return enter(c);
+    const me = members.filter(m => alike(m.name, prefs.pseudo));
+    const btn = document.querySelector('form .btn:disabled');
+    const d = sheet('Soirée fermée', h('p', {}, 'On ne peut plus s’y ajouter. Si tu y étais, reprends ton profil pour la garder dans ton historique.'),
+      people([...me, ...members.filter(m => !me.includes(m))], m => take(c, m).then(() => d.close()).catch(onLink)),
+      h('button', { class: 'btn ghost', onclick: () => { d.close(); enter(c); } }, 'Juste regarder'));
+    d.addEventListener('close', () => { if (btn) btn.disabled = false; });
+    return;
+  }
   const near = inside ? [] : members.filter(m => alike(m.name, prefs.pseudo));
   if (!near.length) return join();
   const btn = document.querySelector('form .btn:disabled');
@@ -1051,7 +1125,7 @@ function memberSheet(id) {
     !linked && others.length > 0 && (own || isOwner()) && h('button', { class: 'btn ghost', onclick: () => { d.close(); others.forEach(x => store.unlink(code, x)); toast('Profil détaché des autres téléphones.'); } }, 'Détacher les autres téléphones'),
     journal(id).length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant.') :
       h('ul', { class: 'list' }, journal(id).map(x => row(x, false))),
-    !self && (guest || isOwner()) && h('button', { class: 'btn ghost', onclick: () => {
+    !self && !closed() && (guest || isOwner()) && h('button', { class: 'btn ghost', onclick: () => {
       d.close();
       ask(`Retirer ${m.name}\u00a0?`, 'Ses verres et ses messages seront supprimés de la soirée.', 'Retirer', () => store.removeMember(code, id));
     } }, 'Retirer de la soirée'));
@@ -1063,7 +1137,9 @@ function partySheet() {
     h('div', { class: 'cover-row' }, logo(l, 'big'),
       h('p', {}, day(startOf(l)) + ' à ' + hour(startOf(l)), h('small', {}, `${data.members.length} ${data.members.length > 1 ? 'personnes' : 'personne'} · code ${code}`))),
     (l.place || l.lat != null) && h('a', { class: 'btn ghost', href: mapUrl(l), target: '_blank', rel: 'noopener' }, icon('pin'), l.place || 'Voir la position'),
-    isOwner() ? h('button', { class: 'btn', onclick: () => { d.close(); editSheet(); } }, 'Modifier la soirée')
+    l.end && h('p', { class: 'note' }, `Fermée. ${lasted(l) ? 'Elle a duré ' + lasted(l) + '.' : ''}`),
+    isOwner() ? [h('button', { class: 'btn', onclick: () => { d.close(); editSheet(); } }, 'Modifier la soirée'),
+      h('button', { class: 'btn ghost', onclick: () => { d.close(); l.end ? reopen() : closeSheet(); } }, l.end ? 'Rouvrir la soirée' : 'Fermer la soirée')]
       : h('p', { class: 'muted' }, 'Seule la personne qui a créé la soirée peut la modifier.'));
 }
 
@@ -1082,6 +1158,7 @@ function settingsSheet() {
   const leave = () => { prefs.lobbies = prefs.lobbies.filter(l => l.code !== c); savePrefs(); home(); };
   const d = sheet('Réglages',
     owner && h('button', { class: 'btn', onclick: () => { d.close(); editSheet(); } }, 'Modifier la soirée'),
+    owner && h('button', { class: 'btn ghost', onclick: () => { d.close(); closed() ? reopen() : closeSheet(); } }, closed() ? 'Rouvrir la soirée' : 'Fermer la soirée'),
     inside && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet(); } }, 'Mon profil'),
     !linked && data.members.some(m => !mine().includes(m)) && h('button', { class: 'btn ghost', onclick: () => { d.close(); pickSheet(); } }, 'Reprendre un profil existant'),
     h('button', { class: 'btn ghost', onclick: () => { d.close(); notifSheet(); } }, 'Notifications'),
@@ -1096,10 +1173,11 @@ function settingsSheet() {
     } }, 'Quitter la soirée'),
     owner && h('button', { class: 'btn danger', onclick: () => {
       d.close();
-      ask('Supprimer la soirée\u00a0?', 'Verres, messages et photos seront effacés pour tout le monde. C’est définitif.', 'Supprimer', async () => {
+      ask('Supprimer la soirée\u00a0?', 'Verres, messages et photos seront effacés pour tout le monde. C’est définitif. Seul un résumé, avec le classement, restera dans l’historique de chacun.' + (closed() ? '' : ' Pour tout garder, ferme-la plutôt.'), 'Supprimer', async () => {
         stopWatch?.();
         stopWatch = null;
-        try { await store.deleteLobby(c); leave(); toast('Soirée supprimée.'); }
+        clearTimeout(rememberLater);
+        try { await store.deleteLobby(c); prefs.lobbies = prefs.lobbies.map(l => l.code === c ? { ...l, gone: true } : l); savePrefs(); home(); toast('Soirée supprimée.'); }
         catch (e) { onError(e); enter(c); }
       });
     } }, 'Supprimer la soirée'));
@@ -1121,7 +1199,7 @@ function shareSheet(c) {
   const copy = () => navigator.clipboard.writeText(url).then(() => toast('Lien copié.'), () => toast('Copie impossible : dicte le code.'));
   sheet('Inviter',
     !store.live && h('p', { class: 'note' }, 'Mode solo : les autres ne pourront rejoindre qu’une fois la base branchée.'),
-    h('p', { class: 'muted' }, 'Fais scanner, envoie le lien ou dicte le code.'),
+    h('p', { class: 'muted' }, closed() ? 'La soirée est fermée : ce lien sert à la consulter.' : 'Fais scanner, envoie le lien ou dicte le code.'),
     qr, h('p', { class: 'code' }, c),
     h('div', { class: 'row' },
       h('button', { class: 'btn ghost', onclick: copy }, 'Copier le lien'),

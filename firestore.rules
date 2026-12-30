@@ -6,6 +6,8 @@ service cloud.firestore {
     function lobbyPath(code) { return /databases/$(database)/documents/lobbies/$(code); }
     function isOwner(code) { return get(lobbyPath(code)).data.owner == request.auth.uid; }
     function isMember(code) { return exists(/databases/$(database)/documents/lobbies/$(code)/members/$(request.auth.uid)); }
+    // Soirée fermée : plus d'ajout, sauf ce qui a été noté avant la fermeture et arrive en retard (hors réseau).
+    function openAt(code, t) { return !('end' in get(lobbyPath(code)).data) || t <= get(lobbyPath(code)).data.end; }
     function member(code, id) { return get(/databases/$(database)/documents/lobbies/$(code)/members/$(id)).data; }
     // Ce téléphone suit le profil « id » (repris depuis un autre téléphone).
     function follows(code, id) { return member(code, request.auth.uid).get('of', '') == id; }
@@ -14,9 +16,10 @@ service cloud.firestore {
     function okName(s, max) { return s is string && s.size() > 0 && s.size() <= max; }
     function okTime(t) { return t is timestamp && t <= request.time + duration.value(10, 'm'); }
     function okLobby(d) {
-      return d.keys().hasOnly(['name', 'owner', 'at', 'start', 'place', 'lat', 'lng', 'emoji', 'logo'])
+      return d.keys().hasOnly(['name', 'owner', 'at', 'start', 'end', 'place', 'lat', 'lng', 'emoji', 'logo'])
         && okName(d.name, 40)
         && (!('start' in d) || d.start is timestamp)
+        && (!('end' in d) || okTime(d.end))
         && (!('place' in d) || okName(d.place, 100))
         && (!('lat' in d) || (d.lat is number && d.lat >= -90 && d.lat <= 90))
         && (!('lng' in d) || (d.lng is number && d.lng >= -180 && d.lng <= 180))
@@ -53,6 +56,8 @@ service cloud.firestore {
         allow read: if signedIn();
         allow create: if signedIn()
           && exists(lobbyPath(code))
+          // Après la fermeture, on peut encore reprendre son profil, pas s'ajouter.
+          && ('of' in request.resource.data || openAt(code, request.resource.data.at))
           && request.resource.data.by == request.auth.uid
           && okTime(request.resource.data.at)
           && okMember(request.resource.data);
@@ -87,12 +92,14 @@ service cloud.firestore {
           && request.resource.data.vol > 0 && request.resource.data.vol <= 500
           && request.resource.data.abv is number
           && request.resource.data.abv >= 0 && request.resource.data.abv <= 100
-          && okTime(request.resource.data.at);
+          && okTime(request.resource.data.at)
+          && openAt(code, request.resource.data.at);
         // Seule l'heure d'un verre peut être corrigée.
         allow update: if signedIn()
           && (resource.data.by == request.auth.uid || samePerson(code, resource.data.m))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['at'])
-          && okTime(request.resource.data.at);
+          && okTime(request.resource.data.at)
+          && openAt(code, request.time);
         allow delete: if signedIn()
           && (resource.data.by == request.auth.uid || isOwner(code) || samePerson(code, resource.data.m));
       }
@@ -107,11 +114,13 @@ service cloud.firestore {
           && okName(request.resource.data.name, 40)
           && okName(request.resource.data.icon, 12)
           && request.resource.data['size'] in [1, 2]
-          && okTime(request.resource.data.at);
+          && okTime(request.resource.data.at)
+          && openAt(code, request.resource.data.at);
         allow update: if signedIn()
           && (resource.data.by == request.auth.uid || samePerson(code, resource.data.m))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['at'])
-          && okTime(request.resource.data.at);
+          && okTime(request.resource.data.at)
+          && openAt(code, request.time);
         allow delete: if signedIn()
           && (resource.data.by == request.auth.uid || isOwner(code) || samePerson(code, resource.data.m));
       }

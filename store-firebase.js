@@ -15,7 +15,7 @@ const toUrl = bytes => JPEG + bytes.toBase64();
 
 // Forme des champs facultatifs (soirée, profil) dans la base. null = champ à effacer.
 const pack = info => Object.fromEntries(Object.entries(info).map(([k, v]) => [k,
-  v == null ? deleteField() : k === 'start' ? Timestamp.fromMillis(v) : k === 'logo' || k === 'pic' ? toBytes(v) : v]));
+  v == null ? deleteField() : k === 'start' || k === 'end' ? Timestamp.fromMillis(v) : k === 'logo' || k === 'pic' ? toBytes(v) : v]));
 
 const signIn = app => new Promise((ok, ko) => {
   const auth = getAuth(app);
@@ -65,6 +65,8 @@ export async function open(config, onError, testUid) {
       return code;
     },
     updateLobby(code, info) { bg(updateDoc(L(code), pack(info))); },
+    // Fermer (heure de fin) ou rouvrir (null). La promesse signale un refus de la base.
+    setEnd(code, end) { return updateDoc(L(code), pack({ end })); },
     async joinLobby(code, pseudo) {
       if (!(await getDocFromServer(L(code))).exists()) throw new Error('not-found');
       if (!(await getDocFromServer(sub(code, 'members', uid))).exists())
@@ -82,7 +84,7 @@ export async function open(config, onError, testUid) {
         onSnapshot(L(code), d => {
           if (d.exists()) {
             const x = d.data();
-            s.lobby = { ...x, at: ms(x.at), start: x.start ? ms(x.start) : undefined, logo: x.logo ? toUrl(x.logo) : undefined };
+            s.lobby = { ...x, at: ms(x.at), start: x.start ? ms(x.start) : undefined, end: x.end ? ms(x.end) : undefined, logo: x.logo ? toUrl(x.logo) : undefined };
             emit();
           } else if (!d.metadata.fromCache) cb({ gone: true });
         }, onError),
@@ -96,9 +98,10 @@ export async function open(config, onError, testUid) {
     },
     // Qui est déjà là, avant d'entrer.
     async peek(code) {
-      if (!(await getDocFromServer(L(code))).exists()) throw new Error('not-found');
+      const l = await getDocFromServer(L(code));
+      if (!l.exists()) throw new Error('not-found');
       const members = rows(await getDocs(all(code, 'members'))).map(m => m.pic ? { ...m, pic: toUrl(m.pic) } : m);
-      return { inside: members.some(m => m.id === uid), members: unite({ members, drinks: [], foods: [], messages: [] }, uid).members };
+      return { closed: !!l.data().end, inside: members.some(m => m.id === uid), members: unite({ members, drinks: [], foods: [], messages: [] }, uid).members };
     },
     async link(code, to, name) {
       const ref = sub(code, 'members', uid);

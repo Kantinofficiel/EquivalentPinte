@@ -41,13 +41,14 @@ export async function open() {
       return code;
     },
     updateLobby(code, info) { edit(code, l => { l.lobby = tidy({ ...l.lobby, ...info }); }); },
+    async setEnd(code, end) { edit(code, l => { l.lobby = tidy({ ...l.lobby, end }); }); },
     async joinLobby(code, pseudo) {
       edit(code, l => { l.members[uid] ??= { name: pseudo, by: uid, at: Date.now() }; });
     },
     async peek(code) {
       const l = read()[code];
       if (!l) throw new Error('not-found');
-      return { inside: !!l.members[uid], members: view(l).members };
+      return { closed: !!l.lobby.end, inside: !!l.members[uid], members: view(l).members };
     },
     async link(code, to, name) { edit(code, l => { l.members[uid] = { ...(l.members[uid] || { name, by: uid, at: Date.now() }), of: to }; }); },
     unlink(code, id) { edit(code, l => { delete l.members[id].of; }); },
