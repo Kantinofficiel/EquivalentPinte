@@ -453,7 +453,9 @@ function openTab(id) {
 
 const totalOf = id => sumEp(data.drinks.filter(d => d.m === id));
 const chatMsgs = () => data.messages.filter(m => !m.on);
-const comments = id => data.messages.filter(m => m.on === id);
+// Un verre modifié est réécrit sous « identifiant~2 » : ses commentaires restent attachés au début.
+const root = id => id?.split('~')[0];
+const comments = id => data.messages.filter(m => m.on && root(m.on) === root(id));
 
 function refresh() {
   if (!data || !$('lobby')) return;
@@ -524,11 +526,11 @@ function notify() {
   const from = seen.note, last = Math.max(0, ...data.messages.map(m => m.at));
   if (from == null || last > from) { seen.note = last; savePrefs(); }
   if (from == null) return;
-  const mineToo = new Set([...both().filter(canEdit).map(x => x.id), ...data.messages.filter(m => m.on && m.by === selfId()).map(m => m.on)]);
+  const mineToo = new Set([...both().filter(canEdit).map(x => root(x.id)), ...data.messages.filter(m => m.on && m.by === selfId()).map(m => root(m.on))]);
   const fresh = others.filter(m => m.at > from);
   if (!fresh.length) return;
   const away = document.hidden;
-  const list = fresh.filter(m => (!m.on || mineToo.has(m.on)) && (away || (m.on ? thread?.id !== m.on || !document.querySelector('dialog[open] .thread') : !chatInView())));
+  const list = fresh.filter(m => (!m.on || mineToo.has(root(m.on))) && (away || (m.on ? thread?.id !== root(m.on) || !document.querySelector('dialog[open] .thread') : !chatInView())));
   if (!list.length) return;
 
   const { m, title, text } = summary(list);
@@ -542,7 +544,7 @@ function notify() {
   })).catch(() => {});
 }
 function summary(list) {
-  const m = list.at(-1), item = m.on && both().find(x => x.id === m.on);
+  const m = list.at(-1), item = m.on && both().find(x => root(x.id) === root(m.on));
   return {
     m,
     title: list.length > 1 ? `${list.length} nouveaux messages` : !m.on ? nameOf(m.by) : `${nameOf(m.by)} a commenté ${item && canEdit(item) ? 'ton post' : 'aussi'}`,
@@ -663,7 +665,7 @@ function drawDrink() {
   const again = own.filter((d, i) => own.findIndex(x => x.name === d.name && x.vol === d.vol && x.abv === d.abv) === i).slice(0, 4);
   $('again').hidden = !again.length;
   fill($('again'), h('span', { class: 'muted' }, 'Refaire'), again.map(d => h('button', { class: 'chip', onclick: () => drink(d) }, d.name)));
-  const log = [...journal(active), ...data.pees.filter(p => p.m === active)].sort((a, b) => b.at - a.at);
+  const log = journal(active);
   fill($('mylog'), h('section', {},
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, active ? 'Journal de ' + nameOf(active) : 'Journal'),
       own.length > 0 && h('span', { class: 'muted' }, own.length + (own.length > 1 ? ' verres' : ' verre'))),
@@ -789,8 +791,8 @@ function closeSheet(c) {
 }
 function reopen() { store.setEnd(code, null).catch(onLink); toast('Soirée rouverte.'); }
 
-// Verres, repas et vomis mélangés, du plus récent au plus ancien. Un repas a une taille, un verre a un volume.
-const both = () => [...data.drinks, ...data.foods, ...data.pukes].sort((a, b) => b.at - a.at);
+// Verres, repas, pipis et vomis mélangés, du plus récent au plus ancien. Un repas a une taille, un verre a un volume.
+const both = () => [...data.drinks, ...data.foods, ...data.pees, ...data.pukes].sort((a, b) => b.at - a.at);
 const journal = id => both().filter(x => x.m === id);
 const peesOf = id => data.pees.filter(p => p.m === id).length;
 const pukesOf = id => data.pukes.filter(p => p.m === id);
@@ -816,9 +818,50 @@ function removeFood(f) {
 const remove = x => isFood(x) ? removeFood(x) : removeDrink(x);
 const row = (d, del) => h('li', { class: 'item' },
   del && canEdit(d) && !closed() ? h('button', { class: 'time', 'aria-label': `Changer la date et l’heure, ${when(d.at)}`, onclick: () => timeSheet(d) }, when(d.at)) : h('time', {}, when(d.at)),
-  h('span', { class: 'grow' }, h('b', {}, d.name), detail(d) && h('small', {}, detail(d))),
+  del && canChange(d) ? h('button', { class: 'grow edit', 'aria-label': 'Modifier ' + d.name, onclick: () => editDrink(d) }, h('b', {}, d.name), h('small', {}, detail(d), icon('pen')))
+    : h('span', { class: 'grow' }, h('b', {}, d.name), detail(d) && h('small', {}, detail(d))),
   isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
   del && canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')));
+
+const canChange = d => !isFood(d) && canEdit(d) && !closed();
+function editDrink(d) {
+  const c = code, field = (id, label, value, props) => { const input = h('input', { id, value, autocomplete: 'off', ...props }); return [input, h('div', { class: 'f' }, h('label', { for: id }, label), input)]; };
+  const [name, nameF] = field('e-name', 'Boisson', d.name, { maxlength: 60 });
+  const [vol, volF] = field('e-vol', 'Volume (cl)', fmt(d.vol), { inputmode: 'decimal' });
+  const [abv, abvF] = field('e-abv', 'Degré (%)', fmt(d.abv), { inputmode: 'decimal' });
+  const [at, atF] = field('e-at', 'Date et heure', local(d.at), { type: 'datetime-local', max: local(Date.now()) });
+  const sum = h('p', { class: 'result', role: 'status' }), crew = h('div', { class: 'crew' }), list = mine();
+  let m = d.m;
+  const read = () => {
+    const v = num(vol.value), n = clean(name.value, 60);
+    // « Bière (Pinte) » passée à 25 cl n'est plus une pinte.
+    return { name: n === d.name && v !== d.vol ? plainName(d) : n, vol: v, abv: num(abv.value) };
+  };
+  const draw = () => {
+    const x = read();
+    fill(sum, x.vol > 0 && x.abv >= 0 ? `${fmt(ep(x.vol, x.abv))}\u00a0EP` : '');
+    fill(crew, list.map(p => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(p.id === m), onclick: () => { m = p.id; draw(); } }, avatar(p), h('span', {}, p.name))));
+  };
+  vol.addEventListener('input', draw);
+  abv.addEventListener('input', draw);
+  const s = sheet('Modifier le verre', h('form', { onsubmit: e => {
+    e.preventDefault();
+    const x = read(), t = at.value === local(d.at) ? d.at : new Date(at.value).getTime();
+    if (!validDrink(x)) return toast('Vérifie le nom, le volume et le degré.');
+    if (!Number.isFinite(t)) return at.focus();
+    if (t > Date.now() + 60e3) return toast('Cette date est dans le futur.');
+    s.close();
+    if (x.name === d.name && x.vol === d.vol && x.abv === d.abv && m === d.m) { if (t !== d.at) store.setDrink(c, d.id, { at: t }); }
+    else {
+      const [base, n] = d.id.split('~');
+      ownDrop = true;
+      store.replaceDrink(c, d.id, m, x, { id: `${base}~${(Number(n) || 1) + 1}`, at: t });
+    }
+    toast('Verre modifié.');
+  } }, nameF, h('div', { class: 'grid' }, volF, abvF), atF, list.length > 1 && h('span', { class: 'lab' }, 'Bu par'), list.length > 1 && crew, sum, h('button', { class: 'btn' }, 'Enregistrer')),
+    canDelete(d) && h('button', { class: 'btn ghost', onclick: () => { s.close(); remove(d); } }, 'Supprimer ce verre'));
+  draw();
+}
 
 // Un verre noté en retard fausse la courbe : on peut corriger son heure.
 function timeSheet(d) {
@@ -897,8 +940,8 @@ function foodSheet() {
 
 const vols = (list, abv, run) => h('ul', { class: 'list' }, list.map(([f, vol]) => h('li', {},
   h('button', { type: 'button', class: 'item', onclick: () => run(f, vol) },
-    h('span', { class: 'grow' }, h('b', {}, f), h('small', {}, fmt(vol) + '\u00a0cl')),
-    h('span', { class: 'val' }, h('b', {}, fmt(ep(vol, abv))), '\u00a0EP')))));
+    h('span', { class: 'grow' }, h('b', {}, f)),
+    h('span', { class: 'val vol' }, h('b', {}, fmt(vol), '\u00a0cl'), h('small', {}, fmt(ep(vol, abv)) + '\u00a0EP'))))));
 
 const drinkGrid = () => h('div', { class: 'grid' }, DRINKS.map(k =>
   h('button', { class: 'tile', onclick: () => pickDrink({ ...k, vols: k.formats }) },
@@ -1141,8 +1184,8 @@ function drawChat() {
 // ---------- fil des verres ----------
 
 function drawFeed() {
-  if (same($('pane-feed'), data.drinks, data.foods, data.pukes, data.members, data.messages.filter(m => m.on), data.oldRules, closed())) return;
-  const rows = both().slice(0, 80);
+  if (same($('pane-feed'), data.drinks, data.foods, data.pees, data.pukes, data.members, data.messages.filter(m => m.on), data.oldRules, closed())) return;
+  const rows = both().slice(0, 120);
   fill($('pane-feed'), rulesNote(),
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Fil de la soirée'),
       data.drinks.length > 0 && h('span', { class: 'muted' }, data.drinks.length + (data.drinks.length > 1 ? ' verres' : ' verre'))),
@@ -1158,15 +1201,16 @@ function drawFeed() {
           cs.slice(-2).map(c => h('p', { class: 'cmt' }, h('b', {}, nameOf(c.by)), ' ', c.text || '📷 photo')),
           h('div', { class: 'post-act' },
             h('button', { class: 'link', onclick: () => threadSheet(d.id) }, icon('chat'), cs.length ? `${cs.length} commentaire${cs.length > 1 ? 's' : ''}` : 'Commenter'),
+            canChange(d) && h('button', { class: 'ic small push', 'aria-label': 'Modifier ' + d.name, onclick: () => editDrink(d) }, icon('pen')),
             canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')))));
       })));
 }
 
 function threadSheet(id) {
-  const d = both().find(x => x.id === id);
+  const d = both().find(x => root(x.id) === root(id));
   if (!d) return;
   const list = h('div', { class: 'thread' });
-  thread = Object.assign(() => { const cs = comments(id); fill(list, cs.length ? h('ul', { class: 'msgs' }, cs.map(bubble('thread' + id))) : h('p', { class: 'empty' }, 'Premier commentaire ?')); }, { id });
+  thread = Object.assign(() => { const cs = comments(id); fill(list, cs.length ? h('ul', { class: 'msgs' }, cs.map(bubble('thread' + id))) : h('p', { class: 'empty' }, 'Premier commentaire ?')); }, { id: root(id) });
   thread();
   sheet(nameOf(d.m), h('p', {}, d.name, h('small', {}, [detail(d), when(d.at)].filter(Boolean).join(' · '))), list,
     composer({ id: 'cmt', hint: 'Ton commentaire', on: id, send: m => store.addMessage(code, m) }))

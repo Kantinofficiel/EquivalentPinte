@@ -140,6 +140,13 @@ export async function open(config, onError, testUid) {
       bg(setDoc(ref, { m: own(m), by: uid, name: d.name, vol: d.vol, abv: d.abv, at: back ? Timestamp.fromMillis(back.at) : now() }));
       return ref.id;
     },
+    // Les règles ne laissent corriger que l'heure d'un verre : pour le reste, on le réécrit sous un nouvel identifiant.
+    replaceDrink(code, old, m, d, { id, at }) {
+      const b = writeBatch(db);
+      b.delete(sub(code, 'drinks', old));
+      b.set(sub(code, 'drinks', id), { m: own(m), by: uid, name: d.name, vol: d.vol, abv: d.abv, at: Timestamp.fromMillis(at) });
+      bg(b.commit());
+    },
     setDrink(code, id, { at }) { bg(updateDoc(sub(code, 'drinks', id), { at: Timestamp.fromMillis(at) })); },
     deleteDrink(code, id) { bg(deleteDoc(sub(code, 'drinks', id))); },
     addFood(code, m, f, back) {

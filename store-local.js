@@ -84,6 +84,9 @@ export async function open() {
       edit(code, l => { l.drinks[id] = { m: own(l, m), by: uid, name: d.name, vol: d.vol, abv: d.abv, at: back?.at || Date.now() }; });
       return id;
     },
+    replaceDrink(code, old, m, d, { id, at }) {
+      edit(code, l => { delete l.drinks[old]; l.drinks[id] = { m: own(l, m), by: uid, name: d.name, vol: d.vol, abv: d.abv, at }; });
+    },
     setDrink(code, id, change) { edit(code, l => { Object.assign(l.drinks[id], change); }); },
     deleteDrink(code, id) { edit(code, l => { delete l.drinks[id]; }); },
     addFood(code, m, f, back) {
