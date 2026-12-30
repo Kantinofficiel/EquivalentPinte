@@ -437,6 +437,10 @@ body:has(#pane-chat:not([hidden])) #toast{bottom:calc(152px + env(safe-area-inse
 /* Bilan d'une soirée fermée */
 #recap{gap:26px}
 #recap section{display:grid;gap:10px}
+#recap-top,#recap-rest{display:contents}
+#talk .card{gap:14px}
+#talk .shot img{max-height:190px}
+#talk input{scroll-margin-bottom:110px}
 #recap .link{min-height:44px}
 .finale{justify-items:center;text-align:center;gap:12px!important;padding-top:24px;background:linear-gradient(180deg,#33270f,var(--card) 60%)}
 .finale h2{font-size:28px;font-weight:800;line-height:1.1;letter-spacing:-.02em;overflow-wrap:anywhere;max-width:100%}

@@ -358,7 +358,11 @@ function shell() {
         h('div', { id: 'due-in', hidden: true }),
         h('section', { id: 'people', class: 'people', 'aria-label': 'Participants' }),
         h('section', { id: 'meter', class: 'card meter' }),
-        h('div', { id: 'recap', hidden: true }),
+        // La discussion reste en place quand le bilan se redessine : on ne perd pas ce qu'on écrit.
+        h('div', { id: 'recap', hidden: true }, h('div', { id: 'recap-top' }),
+          h('section', { id: 'talk' }, h('div', { class: 'sec-row', id: 'talk-head' }),
+            h('div', { class: 'card' }, h('div', { id: 'talk-list' }), composer({ id: 'talk', hint: 'Écris au groupe', send: m => store.addMessage(code, m) }))),
+          h('div', { id: 'recap-rest' })),
         h('div', { id: 'adding' }, drinkPane()), h('div', { id: 'mylog' })),
       h('div', { id: 'pane-feed', hidden: true }),
       h('div', { id: 'pane-chat', hidden: true },
@@ -373,6 +377,7 @@ function shell() {
   drawChatView();
   openTab(tab);
   recipes();
+  new IntersectionObserver(dots).observe(document.querySelector('#talk .composer'));
 }
 
 const toBottom = () => scrollTo(0, document.documentElement.scrollHeight);
@@ -411,11 +416,22 @@ function refresh() {
   if (thread) thread();
   peeLog?.();
 
-  // Point sur l'onglet quand quelqu'un d'autre a écrit depuis la dernière visite.
+  dots();
+}
+// Le dernier message du chat est sous les yeux, dans l'onglet ou dans le bilan.
+function chatInView() {
+  if (tab === 'chat') return chatView === 'all';
+  if (tab !== 'drink' || !closed()) return false;
+  const y = $('talk-list').getBoundingClientRect().bottom;
+  return y > 60 && y < innerHeight - 60;
+}
+// Point sur l'onglet quand quelqu'un d'autre a écrit depuis la dernière visite.
+function dots() {
+  if (!data || !$('lobby')) return;
   const seen = prefs.seen[code] ||= { chat: 0, feed: 0 };
   for (const [t, rows] of [['chat', chatMsgs()], ['feed', data.messages.filter(m => m.on)]]) {
     const last = Math.max(0, ...rows.filter(m => m.by !== selfId()).map(m => m.at));
-    if (tab === t && last > seen[t]) { seen[t] = last; savePrefs(); }
+    if ((tab === t || (t === 'chat' && chatInView())) && last > seen[t]) { seen[t] = last; savePrefs(); }
     $('tab-' + t).classList.toggle('new', last > seen[t]);
   }
 }
@@ -447,7 +463,7 @@ function notify() {
   const fresh = others.filter(m => m.at > from);
   if (!fresh.length) return;
   const away = document.hidden;
-  const list = fresh.filter(m => (!m.on || mineToo.has(m.on)) && (away || (m.on ? thread?.id !== m.on || !document.querySelector('dialog[open] .thread') : tab !== 'chat' || chatView !== 'all')));
+  const list = fresh.filter(m => (!m.on || mineToo.has(m.on)) && (away || (m.on ? thread?.id !== m.on || !document.querySelector('dialog[open] .thread') : !chatInView())));
   if (!list.length) return;
 
   const { m, title, text } = summary(list);
@@ -476,7 +492,7 @@ document.addEventListener('visibilitychange', () => {
   missed = [];
   if (!data || !list.length) return;
   const { m, title, text } = summary(list);
-  if (m.on || tab !== 'chat') banner(avatar(who(m.by)), title, text, () => goTo(m));
+  if (m.on || (tab !== 'chat' && !chatInView())) banner(avatar(who(m.by)), title, text, () => goTo(m));
 });
 navigator.serviceWorker?.addEventListener('message', e => {
   const d = e.data;
@@ -564,7 +580,7 @@ const plainName = d => d.name.replace(/ \([^)]*\)$/, '');
 
 function drawRecap() {
   $('recap').hidden = !closed();
-  if (!closed()) return fill($('recap'));
+  if (!closed()) return ['recap-top', 'talk-head', 'talk-list', 'recap-rest'].forEach(id => fill($(id)));
   const l = data.lobby, n = data.drinks.length, people = stats(), byEp = ranked(people, RANKS[0]);
   const place = v => byEp.findIndex(x => x.n === v), me = people.find(p => p.id === selfId());
   const go = (id, by) => () => { if (by) rankBy = by; openTab(id); };
@@ -596,7 +612,7 @@ function drawRecap() {
   const pics = data.messages.filter(m => m.photo).reverse();
   const mineTop = me?.drinks.length > 0 && [...me.drinks.reduce((m, d) => m.set(plainName(d), (m.get(plainName(d)) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1])[0];
 
-  fill($('recap'),
+  fill($('recap-top'),
     h('section', { class: 'card finale' }, logo(l, 'big'), h('h2', {}, l.name),
       h('p', { class: 'muted' }, lasted(l) ? `${day(startOf(l))}, de ${hour(startOf(l))} à ${hour(l.end)}` : `${day(startOf(l))} à ${hour(startOf(l))}`, l.place && h('span', {}, l.place)),
       h('div', { class: 'keys' }, lasted(l) ? key(lasted(l), 'de soirée') : key(data.members.length, data.members.length > 1 ? 'personnes' : 'personne'), key(n, n > 1 ? 'verres' : 'verre'), key(fmt1(sumEp(data.drinks)), 'EP en tout')),
@@ -610,8 +626,15 @@ function drawRecap() {
     me && h('section', {}, head('Ta soirée', me.drinks.length + me.foods + me.pees > 0 && 'Le détail', () => memberSheet(me.id)), h('div', { class: 'card' },
       h('p', {}, me.ep > 0 ? [h('b', {}, `${nth(place(me.ep))} sur ${people.length}`), `, ${tierOf(me.ep).emoji} ${tierOf(me.ep).title}`] : 'Pas un verre de la soirée. 😇'),
       h('div', { class: 'keys four-k' }, key(fmt1(me.ep), 'EP'), key(me.drinks.length, me.drinks.length > 1 ? 'verres' : 'verre'), key(g2(me.bac), 'g/L au pic'), key(me.pees, me.pees > 1 ? 'pipis' : 'pipi')),
-      mineTop && h('p', { class: 'muted' }, `Ta boisson : ${mineTop[0]}${mineTop[1] > 1 ? `, ${mineTop[1]} fois` : ''}.`))),
+      mineTop && h('p', { class: 'muted' }, `Ta boisson : ${mineTop[0]}${mineTop[1] > 1 ? `, ${mineTop[1]} fois` : ''}.`))));
 
+  // Les derniers messages du chat, avec de quoi répondre sans quitter le bilan.
+  const msgs = chatMsgs();
+  document.querySelector('#talk .composer').hidden = !me;
+  fill($('talk-head'), h('h2', { class: 'sec' }, 'La discussion'), msgs.length > 0 && h('button', { class: 'link', onclick: () => { chatView = 'all'; drawChatView(); openTab('chat'); } }, msgs.length > 5 ? `Les ${msgs.length} messages` : 'Ouvrir le chat'));
+  fill($('talk-list'), rulesNote(), msgs.length ? h('ul', { class: 'msgs' }, msgs.slice(-5).map(bubble('talk'))) : h('p', { class: 'muted' }, me ? 'Raconte ta soirée, ou envoie les photos que tu as gardées.' : 'Aucun message.'));
+
+  fill($('recap-rest'),
     titles.length > 0 && h('section', {}, head('Les titres'), h('div', { class: 'grid awards' }, titles)),
 
     bins.length > 1 && h('section', {}, head('Le rythme', 'Les courbes', go('curve')), h('div', { class: 'card' },
@@ -622,8 +645,8 @@ function drawRecap() {
     menu.length > 0 && h('section', {}, head('Au bar', 'Le fil', go('feed')), h('ul', { class: 'card menu' }, menu.map(([name, k]) =>
       h('li', {}, h('span', {}, name), h('b', {}, k), h('i', { style: { width: k / menu[0][1] * 100 + '%' } }))))),
 
-    h('section', {}, head('Les photos', pics.length ? 'Tout voir' : 'En ajouter', () => { chatView = pics.length ? 'photos' : 'all'; drawChatView(); openTab('chat'); }),
-      pics.length ? h('div', { class: 'photos' }, pics.slice(0, 6).map(photo)) : h('p', { class: 'muted' }, 'Aucune pour l’instant. Le chat reste ouvert pour les souvenirs du lendemain.')),
+    pics.length > 0 && h('section', {}, head('Les photos', 'Tout voir', () => { chatView = 'photos'; drawChatView(); openTab('chat'); }),
+      h('div', { class: 'photos' }, pics.slice(0, 6).map(photo))),
 
     isOwner() && h('button', { class: 'btn ghost', onclick: reopen }, 'Rouvrir la soirée'));
 }
@@ -963,7 +986,7 @@ function composer({ id, hint, cls = '', send, on }) {
     const text = input.value.trim().slice(0, 1000);
     if (!text && !pic) return;
     if (data.oldRules) return toast(OLD_RULES);
-    if (!data.members.some(m => m.id === selfId())) return toast('Rejoins d’abord la soirée.');
+    if (!data.members.some(m => m.id === selfId())) return closed() ? pickSheet() : toast('Rejoins d’abord la soirée.');
     const msg = { text, photo: pic, on };
     input.value = '';
     pic = null;
