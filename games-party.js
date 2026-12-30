@@ -405,15 +405,18 @@ export const PARTY = [
     sheet('Mémoire des chiffres', out, line, form, btn).addEventListener('close', () => clearTimeout(t));
   } },
   { cat: 'Défis', icon: '🥁', name: 'Garde le tempo', sub: 'Continue sans le repère', run() {
-    const pad = h('button', { class: 'tap' }, 'Touche pour lancer'), line = result('Quatre battements à l’écran, puis tape les huit suivants au même rythme.'), b = board((x, y) => x - y, x => x + ' ms');
-    let state = 'idle', gap, taps, t;
+    const pad = h('button', { class: 'tap' }, 'Touche pour lancer'), line = result('Quatre battements à l’écran, puis tape les huit suivants au même rythme. Le tempo est le même pour tout le monde.');
+    // Un seul tempo par partie : les scores ne se comparent que comme ça.
+    let state = 'idle', gap = 450 + rnd(400), taps, t, b = board((x, y) => x - y, x => x + ' ms');
+    const scores = h('div', { class: 'f' }, b.el);
     pad.addEventListener('pointerdown', () => {
       if (state === 'show' || state === 'end') return;
       if (state === 'idle') {
-        state = 'show'; gap = 450 + rnd(400); taps = [];
+        state = 'show'; taps = [];
         let i = 0;
+        const t0 = performance.now();
         const beat = () => {
-          if (i++ < 4) { pad.classList.add('beat'); buzz(30); fill(pad, h('b', {}, i)); setTimeout(() => pad.classList.remove('beat'), 120); t = setTimeout(beat, gap); }
+          if (i++ < 4) { pad.classList.add('beat'); buzz(30); fill(pad, h('b', {}, i)); setTimeout(() => pad.classList.remove('beat'), 120); t = setTimeout(beat, Math.max(0, t0 + i * gap - performance.now())); }
           else { state = 'go'; fill(pad, h('b', {}, 'À toi')); }
         };
         return beat();
@@ -427,7 +430,17 @@ export const PARTY = [
       fill(pad, `${err} ms d’écart moyen`, h('small', {}, err < 40 ? 'Un vrai métronome' : err < 90 ? 'Pas mal' : 'Le batteur a trop bu'));
       t = setTimeout(() => { state = 'idle'; fill(pad, 'Joueur suivant : touche pour lancer'); }, 2500);
     });
-    sheet('Garde le tempo', line, pad, b.el).addEventListener('close', () => clearTimeout(t));
+    const change = h('button', { class: 'btn ghost', onclick: () => {
+      const old = gap;
+      while (Math.abs(gap - old) < 60) gap = 450 + rnd(400);
+      clearTimeout(t);
+      state = 'idle';
+      pad.classList.remove('beat');
+      fill(pad, 'Nouveau tempo : touche pour lancer');
+      b = board((x, y) => x - y, x => x + ' ms');
+      fill(scores, b.el);
+    } }, 'Changer de tempo');
+    sheet('Garde le tempo', line, pad, scores, change).addEventListener('close', () => clearTimeout(t));
   } },
   // ---------- ambiance ----------
   { cat: 'Ambiance', icon: '🎓', name: 'Culture G', sub: 'Quatre réponses, une bonne', run() {
