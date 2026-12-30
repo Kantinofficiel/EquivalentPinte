@@ -317,7 +317,7 @@ function enter(c) {
       return;
     }
     const first = !data, wasClosed = closed();
-    data = { ...d, foods: d.foods.filter(f => f.icon !== PEE && f.icon !== PUKE), pees: d.foods.filter(f => f.icon === PEE), pukes: d.foods.filter(f => f.icon === PUKE), ...sortMessages(d.messages, d.members) };
+    data = { ...d, foods: d.foods.filter(f => f.icon !== PEE && f.icon !== PUKE), pees: d.foods.filter(f => f.icon === PEE), pukes: d.foods.filter(f => f.icon === PUKE), ...sortMessages(d.messages, d.members), ...withThefts(d.drinks, d.messages, d.members) };
     if (!mine().some(m => m.id === active)) active = (mine().find(m => m.id === selfId()) || mine()[0])?.id ?? null;
     if (first || !$('lobby')) shell();
     if (!first && wasClosed !== closed() && tab === 'drink') scrollTo(0, 0);
@@ -330,7 +330,25 @@ function enter(c) {
 }
 
 // Les défis, la carte et les retours passent aussi par les messages : on les met à part du chat.
-const SIDE = ['duel', 'geo', 'home'];
+const SIDE = ['duel', 'geo', 'home', 'steal'];
+// Verres volés. La base ne laisse pas toucher au verre d'un autre : un vol est un message, et chaque téléphone refait le partage.
+// raw : volume d'origine. lost : ce qu'on lui a pris. theft : verre qui vient d'un vol. empty : verres pris en entier.
+function withThefts(list, msgs, members) {
+  const canon = id => members.find(p => p.id === id || p.links?.includes(id));
+  const all = new Map(list.map(d => [root(d.id), { ...d, raw: d.vol, lost: [] }]));
+  for (const x of msgs.filter(m => m.on === 'steal').sort((a, b) => a.at - b.at)) {
+    let o;
+    try { o = JSON.parse(x.text); } catch { continue; }
+    const thief = canon(o?.m), at = Number.isFinite(o?.t) ? Math.min(o.t, x.at) : x.at;
+    if (!thief || !(thief.by === (x.from || x.by) || thief.id === x.by) || typeof o.n !== 'string') continue;
+    const src = all.get(String(o.d)), vol = Math.round(Math.min(Number(o.v), src ? src.vol : Infinity) * 100) / 100;
+    if (src?.m === thief.id || !validDrink({ name: o.n, vol, abv: Number(o.a) })) continue;
+    if (src) { src.vol = Math.round((src.vol - vol) * 100) / 100; src.lost.push({ by: thief.id, vol }); }
+    all.set(x.id, { id: x.id, m: thief.id, by: x.by, name: o.n, vol, raw: vol, abv: Number(o.a), at, lost: [], theft: { from: src?.m || canon(o.f)?.id, msg: x } });
+  }
+  const out = [...all.values()];
+  return { drinks: out.filter(d => d.vol > 0), empty: out.filter(d => !(d.vol > 0)) };
+}
 // Qui est bien rentré. « m » : une personne sans l'appli, notée par qui l'a ajoutée.
 function readHomes(list, members) {
   const out = new Map();
@@ -574,6 +592,7 @@ function notifyGames(first) {
     tell('turn' + d.id + mineSo, base || there || (d.by === me && !d.hands.has(last)), () => (d.hands.has(me) || d.by === me ? [avatar(p), 'À toi de jouer', `${d.game.name} contre ${nameOf(p.id)}`, go] : [avatar(who(d.by)), d.st.players.length > 2 ? `${nameOf(d.by)} défie tout le monde` : `${nameOf(d.by)} te défie !`, `${d.game.icon} ${d.game.name}`, go]));
   }
   for (const g of data.geo) if (!g.me) tell('geo' + g.id, base || g.by === me || closed(), () => ['📍', `Nouvelle étape : ${g.name}`, `Ajoutée par ${nameOf(g.by)}`, () => { document.querySelectorAll('dialog[open]').forEach(x => x.close()); map.open(); }]);
+  for (const d of [...data.drinks, ...data.empty]) if (d.theft) tell('steal' + d.id, base || shared.mineMsg(d.theft.msg) || !mine().some(m => m.id === d.theft.from), () => [avatar(who(d.m)), d.theft.from === me ? `🥷 ${nameOf(d.m)} t’a volé ton verre` : `🥷 ${nameOf(d.m)} a volé ${nameOf(d.theft.from)}`, `${fmt(d.raw)}\u00a0cl de ${plainName(d)}`, () => { document.querySelectorAll('dialog[open]').forEach(x => x.close()); openTab('feed'); }]);
   for (const [id, x] of data.homes) if (Date.now() - x.at < 864e5) tell('home' + x.msg.id, base || shared.mineMsg(x.msg), () => [avatar(who(id)), `${nameOf(id)} est à la maison`, '🏠 Bien rentré', () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); homeSheet(); }]);
   const n = news.at(-1);
   if (!n) return;
@@ -620,7 +639,7 @@ function notifSheet() {
 
 const dueNow = () => toClose({ ...data.lobby, code, own: isOwner() });
 function drawDrink() {
-  if (same($('pane-drink'), data.members, data.drinks, data.foods, data.pees, data.pukes, [...data.homes.keys()], active, closed() && [data.lobby, data.messages, data.geo, data.duels.map(d => d.st)], dueNow())) return;
+  if (same($('pane-drink'), data.members, data.empty, data.drinks, data.foods, data.pees, data.pukes, [...data.homes.keys()], active, closed() && [data.lobby, data.messages, data.geo, data.duels.map(d => d.st)], dueNow())) return;
   for (const id of ['people', 'meter', 'adding', 'mylog']) $(id).hidden = closed();
   drawRecap();
   $('due-in').hidden = !dueNow();
@@ -661,10 +680,11 @@ function drawDrink() {
       h('div', { class: 'gauge' }, h('i', { style: { width: Math.min(v / GAUGE_MAX, 1) * 100 + '%' } })));
   }
 
-  const own = data.drinks.filter(d => d.m === active).sort((a, b) => b.at - a.at);
-  const again = own.filter((d, i) => own.findIndex(x => x.name === d.name && x.vol === d.vol && x.abv === d.abv) === i).slice(0, 4);
+  const own = data.drinks.filter(d => d.m === active && !d.theft).sort((a, b) => b.at - a.at);
+  const again = own.filter((d, i) => own.findIndex(x => x.name === d.name && x.raw === d.raw && x.abv === d.abv) === i).slice(0, 4);
   $('again').hidden = !again.length;
-  fill($('again'), h('span', { class: 'muted' }, 'Refaire'), again.map(d => h('button', { class: 'chip', onclick: () => drink(d) }, d.name)));
+  $('steal').hidden = !stealable().length;
+  fill($('again'), h('span', { class: 'muted' }, 'Refaire'), again.map(d => h('button', { class: 'chip', onclick: () => drink({ ...d, vol: d.raw }) }, d.name)));
   const log = journal(active);
   fill($('mylog'), h('section', {},
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, active ? 'Journal de ' + nameOf(active) : 'Journal'),
@@ -675,7 +695,7 @@ function drawDrink() {
 
 // ---------- soirée fermée ----------
 
-const TITLES = { bac: 'Pic d’alcoolémie', pee: 'Roi du pipi', litre: 'La descente', mix: 'L’explorateur', strong: 'Le plus corsé', steel: 'Vessie d’acier', duel: 'Le champion des défis', food: 'Le gourmand', talk: 'Le bavard', pics: 'Le paparazzi', wise: 'Le sage' };
+const TITLES = { bac: 'Pic d’alcoolémie', pee: 'Roi du pipi', litre: 'La descente', mix: 'L’explorateur', strong: 'Le plus corsé', steel: 'Vessie d’acier', duel: 'Le champion des défis', thief: 'Le pickpocket', food: 'Le gourmand', talk: 'Le bavard', pics: 'Le paparazzi', wise: 'Le sage' };
 const nth = i => i === 0 ? '1er' : `${i + 1}e`;
 const plainName = d => d.name.replace(/ \([^)]*\)$/, '');
 
@@ -792,7 +812,7 @@ function closeSheet(c) {
 function reopen() { store.setEnd(code, null).catch(onLink); toast('Soirée rouverte.'); }
 
 // Verres, repas, pipis et vomis mélangés, du plus récent au plus ancien. Un repas a une taille, un verre a un volume.
-const both = () => [...data.drinks, ...data.foods, ...data.pees, ...data.pukes].sort((a, b) => b.at - a.at);
+const both = () => [...data.drinks, ...data.empty, ...data.foods, ...data.pees, ...data.pukes].sort((a, b) => b.at - a.at);
 const journal = id => both().filter(x => x.m === id);
 const peesOf = id => data.pees.filter(p => p.m === id).length;
 const pukesOf = id => data.pukes.filter(p => p.m === id);
@@ -803,12 +823,18 @@ const canEdit = d => d.by === store.uid || d.m === selfId();
 const canDelete = d => !(d.m && closed()) && (isOwner() || (d.m ? canEdit(d) : (d.from || d.by) === store.uid));
 // Ce qui précise un ajout : volume et degré d'un verre, taille d'un repas, rien pour un pipi ou un vomi.
 const detail = d => (!isFood(d) ? spec(d) : d.icon === PEE || d.icon === PUKE ? null : SIZE[d.size]);
-const spec = d => `${fmt(d.vol)}\u00a0cl à ${fmt(d.abv)}\u00a0%`;
+const spec = d => (d.theft ? `🥷 ${fmt(d.vol)}\u00a0cl à ${fmt(d.abv)}\u00a0%, volés à ${nameOf(d.theft.from)}` : d.lost?.length ? `${d.vol > 0 ? `Reste ${fmt(d.vol)}\u00a0cl sur ${fmt(d.raw)}` : 'Verre volé en entier'}, à ${fmt(d.abv)}\u00a0%. ${d.lost.map(x => `${nameOf(x.by)} en a pris ${fmt(x.vol)}\u00a0cl`).join(', ')}` : `${fmt(d.vol)}\u00a0cl à ${fmt(d.abv)}\u00a0%`);
 function removeDrink(d) {
   const c = code;
   ownDrop = true;
+  if (d.theft) {
+    const { msg } = d.theft;
+    store.deleteMessage(c, msg.id);
+    toast('Vol annulé, le verre est rendu.', shared.mineMsg(msg) && { label: 'Annuler', run: () => store.addMessage(c, { text: msg.text, on: 'steal' }).catch(onError) });
+    return;
+  }
   store.deleteDrink(c, d.id);
-  toast('Verre supprimé.', canEdit(d) && { label: 'Annuler', run: () => store.addDrink(c, d.m, d, d) });
+  toast('Verre supprimé.', canEdit(d) && { label: 'Annuler', run: () => store.addDrink(c, d.m, { ...d, vol: d.raw }, d) });
 }
 function removeFood(f) {
   const c = code;
@@ -823,11 +849,43 @@ const row = (d, del) => h('li', { class: 'item' },
   isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
   del && canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')));
 
-const canChange = d => !isFood(d) && canEdit(d) && !closed();
+const canChange = d => !isFood(d) && !d.theft && canEdit(d) && !closed();
+
+// Voler un verre : tout ou partie passe de l'autre à moi, avec les EP.
+const canSteal = d => !isFood(d) && d.vol > 0 && !closed() && !!active && d.m !== active && data.members.some(m => m.id === d.m);
+const stealable = () => (closed() ? [] : data.drinks.filter(d => canSteal(d) && Date.now() - d.at < 6 * 3600e3).sort((a, b) => b.at - a.at).slice(0, 15));
+function stealList() {
+  const list = stealable();
+  const s = sheet('Voler un verre', h('p', { class: 'muted' }, 'Tu lui as pris son verre en vrai ? Choisis lequel.'), list.length ? h('ul', { class: 'list' }, list.map(d => h('li', {}, h('button', { class: 'item', onclick: () => { s.close(); stealSheet(d); } }, avatar(who(d.m)),
+    h('span', { class: 'grow' }, h('b', {}, d.name), h('small', {}, `${nameOf(d.m)} · ${when(d.at)}`)), h('span', { class: 'val vol' }, h('b', {}, fmt(d.vol), '\u00a0cl'), h('small', {}, fmt(ep(d.vol, d.abv)) + '\u00a0EP')))))) : h('p', { class: 'empty' }, 'Aucun verre à voler pour l’instant.'));
+}
+function stealSheet(d) {
+  const c = code, mineAll = mine().filter(p => p.id !== d.m), sipVol = Math.min(4, d.vol), cut = x => Math.round(x * 100) / 100;
+  let m = mineAll.some(p => p.id === active) ? active : mineAll[0].id, part = cut(d.vol / 2);
+  const seg = h('div', { class: 'seg' }), crew = h('div', { class: 'crew' }), sum = h('p', { class: 'result', role: 'status' });
+  const vol = h('input', { id: 's-vol', inputmode: 'decimal', autocomplete: 'off', value: fmt(part) });
+  const draw = () => {
+    fill(seg, [['Gorgée', sipVol], ['Un quart', cut(d.vol / 4)], ['La moitié', cut(d.vol / 2)], ['Tout', d.vol]].map(([t, v]) => h('button', { type: 'button', 'aria-pressed': String(part === v), onclick: () => { part = v; vol.value = fmt(v); draw(); } }, t)));
+    fill(crew, mineAll.map(p => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(p.id === m), onclick: () => { m = p.id; draw(); } }, avatar(p), h('span', {}, p.name))));
+    fill(sum, part > 0 && part <= d.vol ? `Tu prends ${fmt(ep(part, d.abv))}\u00a0EP. ${part < d.vol ? `Il reste ${fmt(cut(d.vol - part))}\u00a0cl à ${nameOf(d.m)}.` : `${nameOf(d.m)} n’a plus rien.`}` : `Entre 0 et ${fmt(d.vol)}\u00a0cl.`);
+  };
+  vol.addEventListener('input', () => { part = num(vol.value); draw(); });
+  const s = sheet('🥷 Voler ce verre', h('p', {}, `${d.name}, ${fmt(d.vol)}\u00a0cl, à ${nameOf(d.m)}`), h('form', { onsubmit: async e => {
+    e.preventDefault();
+    if (!(part > 0 && part <= d.vol)) return toast(`Choisis entre 0 et ${fmt(d.vol)}\u00a0cl.`);
+    s.close();
+    const id = await extra('steal')({ d: root(d.id), m, f: d.m, n: d.name, v: part, a: d.abv, t: Date.now() });
+    if (!id) return;
+    navigator.vibrate?.([40, 30, 40]);
+    toast(`Volé à ${nameOf(d.m)} : +${fmt(ep(part, d.abv))}\u00a0EP`, { label: 'Annuler', run: () => { ownDrop = true; store.deleteMessage(c, id); } });
+  } }, seg, h('div', { class: 'f' }, h('label', { for: 's-vol' }, 'Ou combien de cl exactement'), vol), mineAll.length > 1 && h('span', { class: 'lab' }, 'Le voleur'), mineAll.length > 1 && crew, sum, h('button', { class: 'btn' }, 'Voler')));
+  draw();
+}
+
 function editDrink(d) {
   const c = code, field = (id, label, value, props) => { const input = h('input', { id, value, autocomplete: 'off', ...props }); return [input, h('div', { class: 'f' }, h('label', { for: id }, label), input)]; };
   const [name, nameF] = field('e-name', 'Boisson', d.name, { maxlength: 60 });
-  const [vol, volF] = field('e-vol', 'Volume (cl)', fmt(d.vol), { inputmode: 'decimal' });
+  const [vol, volF] = field('e-vol', d.lost.length ? 'Volume au départ (cl)' : 'Volume (cl)', fmt(d.raw), { inputmode: 'decimal' });
   const [abv, abvF] = field('e-abv', 'Degré (%)', fmt(d.abv), { inputmode: 'decimal' });
   const [at, atF] = field('e-at', 'Date et heure', local(d.at), { type: 'datetime-local', max: local(Date.now()) });
   const sum = h('p', { class: 'result', role: 'status' }), crew = h('div', { class: 'crew' }), list = mine();
@@ -835,7 +893,7 @@ function editDrink(d) {
   const read = () => {
     const v = num(vol.value), n = clean(name.value, 60);
     // « Bière (Pinte) » passée à 25 cl n'est plus une pinte.
-    return { name: n === d.name && v !== d.vol ? plainName(d) : n, vol: v, abv: num(abv.value) };
+    return { name: n === d.name && v !== d.raw ? plainName(d) : n, vol: v, abv: num(abv.value) };
   };
   const draw = () => {
     const x = read();
@@ -851,7 +909,7 @@ function editDrink(d) {
     if (!Number.isFinite(t)) return at.focus();
     if (t > Date.now() + 60e3) return toast('Cette date est dans le futur.');
     s.close();
-    if (x.name === d.name && x.vol === d.vol && x.abv === d.abv && m === d.m) { if (t !== d.at) store.setDrink(c, d.id, { at: t }); }
+    if (x.name === d.name && x.vol === d.raw && x.abv === d.abv && m === d.m) { if (t !== d.at) store.setDrink(c, d.id, { at: t }); }
     else {
       const [base, n] = d.id.split('~');
       ownDrop = true;
@@ -959,7 +1017,7 @@ function drinkPane() {
   let cat = null, view = 'quick';
   const q = h('input', { id: 'q', type: 'search', autocomplete: 'off', enterkeyhint: 'search', placeholder: `Chercher parmi ${CATALOG.length} boissons`, 'aria-label': 'Chercher une boisson' });
   const out = h('div', { id: 'found' }), cats = h('div', { class: 'people cats' }), seg = h('div', { class: 'seg' });
-  const quick = h('div', {}, h('div', { id: 'again', class: 'people', hidden: true }), drinkGrid());
+  const quick = h('div', {}, h('div', { id: 'again', class: 'people', hidden: true }), drinkGrid(), h('button', { class: 'btn ghost', id: 'steal', hidden: true, onclick: stealList }, '🥷 Voler un verre'));
   const mix = h('div', { hidden: true }, h('div', { id: 'recipes' }), mixForms());
 
   const draw = () => {
@@ -1184,7 +1242,7 @@ function drawChat() {
 // ---------- fil des verres ----------
 
 function drawFeed() {
-  if (same($('pane-feed'), data.drinks, data.foods, data.pees, data.pukes, data.members, data.messages.filter(m => m.on), data.oldRules, closed())) return;
+  if (same($('pane-feed'), active, data.empty, data.drinks, data.foods, data.pees, data.pukes, data.members, data.messages.filter(m => m.on), data.oldRules, closed())) return;
   const rows = both().slice(0, 120);
   fill($('pane-feed'), rulesNote(),
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Fil de la soirée'),
@@ -1192,7 +1250,7 @@ function drawFeed() {
     rows.length === 0 ? h('p', { class: 'empty' }, 'Personne n’a encore bu. Santé\u00a0! 🥂') :
       h('ul', { class: 'list' }, rows.map(d => {
         const cs = comments(d.id);
-        return keep('feed', d.id, [closed(), d, nameOf(d.m), who(d.m).pic?.length, cs.map(c => [c, nameOf(c.by)])], () => h('li', { class: 'card post' },
+        return keep('feed', d.id, [closed(), active, d, (d.lost || []).map(x => nameOf(x.by)), d.theft && nameOf(d.theft.from), nameOf(d.m), who(d.m).pic?.length, cs.map(c => [c, nameOf(c.by)])], () => h('li', { class: 'card post' },
           h('div', { class: 'post-top' },
             avatar(who(d.m)), h('span', { class: 'grow' }, h('b', {}, nameOf(d.m)), h('small', {}, when(d.at))),
             isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, '+', h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP')),
@@ -1201,6 +1259,7 @@ function drawFeed() {
           cs.slice(-2).map(c => h('p', { class: 'cmt' }, h('b', {}, nameOf(c.by)), ' ', c.text || '📷 photo')),
           h('div', { class: 'post-act' },
             h('button', { class: 'link', onclick: () => threadSheet(d.id) }, icon('chat'), cs.length ? `${cs.length} commentaire${cs.length > 1 ? 's' : ''}` : 'Commenter'),
+            canSteal(d) && h('button', { class: 'link push', onclick: () => stealSheet(d) }, '🥷 Voler'),
             canChange(d) && h('button', { class: 'ic small push', 'aria-label': 'Modifier ' + d.name, onclick: () => editDrink(d) }, icon('pen')),
             canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')))));
       })));
@@ -1351,6 +1410,7 @@ const RANKS = [
   { id: 'strong', icon: '🌶️', name: 'Le plus corsé', of: p => Math.max(0, ...p.drinks.map(d => d.abv)), show: n => fmt(n) + '\u00a0%' },
   { id: 'steel', icon: '🐪', name: 'Vessie d’acier', of: p => (p.vol ? p.vol / (p.pees + 1) : 0), show: n => cl(n) + ' par pause' },
   { id: 'duel', icon: '⚔️', name: 'Défis gagnés', of: p => p.wins, show: count('victoire', 'victoires') },
+  { id: 'thief', icon: '🥷', name: 'Voleurs de verres', of: p => p.drinks.filter(d => d.theft).length, show: count('vol', 'vols') },
   { id: 'food', icon: '🍕', name: 'Gourmands', of: p => p.foods, show: count('repas', 'repas') },
   { id: 'talk', icon: '💬', name: 'Bavards', of: p => p.msgs.length, show: count('message', 'messages') },
   { id: 'pics', icon: '📸', name: 'Paparazzi', of: p => p.msgs.filter(m => m.photo).length, show: count('photo', 'photos') },
