@@ -224,8 +224,8 @@ main>div>.searchbox{display:block}
 .chart .grid-l{stroke:#2b3850}
 .chart .axis{stroke:#5a6b88}
 .chart .line{fill:none;stroke-linejoin:round;stroke-linecap:round}
-.chart .zone{fill:#ef4444;stroke:none}
-.chart .mark{stroke:#7b5560;stroke-dasharray:3 4}
+.chart .zone{fill-opacity:.17;stroke:none}
+.chart .mark{stroke:#8a97ad;stroke-opacity:.55;stroke-dasharray:3 4}
 .chart .zone-t{font-size:12px;fill:#c3cede}
 summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;font-weight:600;cursor:pointer}
 summary::-webkit-details-marker{display:none}
@@ -565,3 +565,6 @@ body{overflow-wrap:break-word}
 .edit small{display:flex;align-items:center;gap:6px}
 .edit svg{width:14px;height:14px;color:var(--mut)}
 .post-act .push{margin-left:auto}
+
+.zones .key{margin-top:5px}
+@media(max-width:350px){.bars small{font-size:11px;letter-spacing:-.02em}}

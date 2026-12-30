@@ -71,7 +71,7 @@ const onError = e => { console.error(e); toast(explain(e)); };
 const PEE = '🚽', PUKE = '🤮';
 
 let store;
-let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, span = null, only = [], thread = null, peeLog = null, chatView = 'all';
+let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, span = null, only = [], metric = 'bac', thread = null, peeLog = null, chatView = 'all';
 
 const invite = () => (window.EP_PREVIEW || location.href.split('#')[0]) + '#' + code;
 const setHash = c => { try { history.replaceState(null, '', location.href.split('#')[0] + (c ? '#' + c : '')); } catch {} };
@@ -1220,9 +1220,10 @@ function threadSheet(id) {
 // ---------- courbes ----------
 
 function drawCurves() {
-  if (same($('pane-curve'), data.members, data.drinks, data.foods, data.pees, data.pukes, data.lobby.start, focus, span, only, innerWidth, Math.floor(Date.now() / 60e3))) return;
+  if (same($('pane-curve'), data.members, data.drinks, data.foods, data.pees, data.pukes, data.lobby.start, focus, span, only, metric, innerWidth, Math.floor(Date.now() / 60e3))) return;
   curves($('pane-curve'), {
     members: data.members, drinks: data.drinks.filter(d => data.members.some(m => m.id === d.m)), foods: data.foods, pees: [...data.pees, ...data.pukes], start: data.lobby.start,
+    metric, onMetric: v => { metric = v; if (span === 'next') span = null; drawCurves(); },
     only, onOnly: v => { only = v.length === data.members.length ? [] : v; const x = document.querySelector('.names')?.scrollLeft; drawCurves(); const n = document.querySelector('.names'); if (n) n.scrollLeft = x; },
     me: selfId(), focus, onFocus: id => { focus = id; drawCurves(); }, span, onSpan: v => { span = v; drawCurves(); }, onProfile: () => profileSheet(),
   });

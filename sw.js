@@ -1,5 +1,5 @@
 // Réseau d'abord (2,5 s max), sinon la copie gardée : l'appli s'ouvre même sans réseau.
-const CACHE = 'ep-v17';
+const CACHE = 'ep-v18';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'logic.js', 'catalog.js', 'ui.js', 'chart.js', 'duels.js', 'map.js', 'games.js', 'games-kit.js', 'games-more.js', 'games-crowd.js', 'games-party.js', 'games-words.js', 'store-local.js',
   'store-firebase.js', 'vendor-firebase.js', 'vendor-qrcode.js', 'vendor-leaflet.js', 'vendor-leaflet.css', 'outfit.woff2', 'manifest.webmanifest', 'icon-192.png'];
 
