@@ -5,7 +5,7 @@ import {
 } from './logic.js';
 import { CATS, CATALOG, search } from './catalog.js';
 import { $, h, fill, icon, avatar, toast, banner, sheet, ask, shrink, pickPhoto } from './ui.js';
-import { curves, bacNow, g2 } from './chart.js';
+import { curves, bacNow, bacPeak, g2 } from './chart.js';
 import { gamesPane } from './games.js';
 import qrcode from './vendor-qrcode.js';
 
@@ -311,12 +311,12 @@ function shell() {
       h('button', { class: 'ic', 'aria-label': 'Retour à l’accueil', onclick: () => home() }, icon('back')),
       h('button', { class: 'title grow', id: 'title', onclick: partySheet }),
       h('button', { class: 'ic', 'aria-label': 'Réglages de la soirée', onclick: settingsSheet }, icon('gear')),
-      h('button', { class: 'ic hot', 'aria-label': 'Inviter', onclick: () => shareSheet(code) }, icon('share'))),
+      h('button', { class: 'ic hot', id: 'invite', 'aria-label': 'Inviter', onclick: () => closed() ? shareRecap() : shareSheet(code) }, icon('share'))),
     h('main', {},
       h('div', { id: 'pane-drink' },
         h('section', { id: 'people', class: 'people', 'aria-label': 'Participants' }),
         h('section', { id: 'meter', class: 'card meter' }),
-        h('section', { id: 'recap', hidden: true }),
+        h('div', { id: 'recap', hidden: true }),
         h('div', { id: 'adding' }, drinkPane()), h('div', { id: 'mylog' })),
       h('div', { id: 'pane-feed', hidden: true }),
       h('div', { id: 'pane-chat', hidden: true },
@@ -356,6 +356,9 @@ function refresh() {
   if (!same($('title'), l)) fill($('title'), logo(l), h('span', { class: 'grow' }, h('b', {}, l.name),
     h('small', {}, `${l.end ? 'Fermée' : hour(startOf(l))}${l.place ? ' · ' + l.place : ''} · ${code}`)));
 
+  $('tab-game').hidden = closed();
+  $('invite').setAttribute('aria-label', closed() ? 'Partager le bilan' : 'Inviter');
+  if (closed() && tab === 'game' && !document.querySelector('dialog[open]')) return openTab('drink');
   if (!same($('tab-drink'), closed())) fill($('tab-drink'), h('span', { 'aria-hidden': 'true' }, closed() ? '🏁' : '🍺'), closed() ? 'Bilan' : 'Boire');
 
   if (tab === 'drink') drawDrink();
@@ -459,13 +462,13 @@ function notifSheet() {
 // ---------- boire ----------
 
 function drawDrink() {
-  if (same($('pane-drink'), data.members, data.drinks, data.foods, data.pees, active, startOf(data.lobby), data.lobby.end, closed() && data.messages.length)) return;
-  $('adding').hidden = closed();
+  if (same($('pane-drink'), data.members, data.drinks, data.foods, data.pees, active, closed() && [data.lobby, data.messages])) return;
+  for (const id of ['people', 'meter', 'adding', 'mylog']) $(id).hidden = closed();
   drawRecap();
+  if (closed()) return;
   fill($('pee-n'), peesOf(active));
   const me = mine();
   if (!me.length) {
-    closed() ? fill($('people'), h('p', { class: 'note grow' }, 'Tu consultes cette soirée.'), h('button', { class: 'btn', onclick: pickSheet }, 'J’y étais')) :
     fill($('people'), h('p', { class: 'note grow' }, 'Tu ne fais plus partie de cette soirée.'),
       h('button', { class: 'btn', onclick: () => store.joinLobby(code, prefs.pseudo || 'Moi').catch(onError) }, 'Revenir'));
     fill($('meter'));
@@ -480,7 +483,7 @@ function drawDrink() {
       }, avatar(m), h('span', {}, m.name), h('b', {}, fmt(totalOf(m.id))))),
       others.map(m => h('button', { class: 'chip other', 'aria-label': `Voir la fiche de ${m.name}`, onclick: () => memberSheet(m.id) },
         avatar(m), h('span', {}, m.name), h('b', {}, fmt(totalOf(m.id))))),
-      !closed() && h('button', { class: 'chip add', onclick: guestSheet }, icon('plus'), 'Ajouter'));
+      h('button', { class: 'chip add', onclick: guestSheet }, icon('plus'), 'Ajouter'));
 
     const v = totalOf(active), t = tierOf(v);
     fill($('meter'),
@@ -501,31 +504,92 @@ function drawDrink() {
   fill($('mylog'), h('section', {},
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, active ? 'Journal de ' + nameOf(active) : 'Journal'),
       own.length > 0 && h('span', { class: 'muted' }, own.length + (own.length > 1 ? ' verres' : ' verre'))),
-    log.length === 0 ? h('p', { class: 'empty' }, closed() ? 'Aucun verre noté.' : 'Aucun verre pour l’instant. Santé\u00a0! 🥂') :
+    log.length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant. Santé\u00a0! 🥂') :
       h('ul', { class: 'list' }, log.map(d => row(d, true)))));
 }
 
 // ---------- soirée fermée ----------
 
+const TITLES = { bac: 'Pic d’alcoolémie', pee: 'Roi du pipi', litre: 'La descente', mix: 'L’explorateur', strong: 'Le plus corsé', steel: 'Vessie d’acier', food: 'Le gourmand', talk: 'Le bavard', pics: 'Le paparazzi', wise: 'Le sage' };
+const nth = i => i === 0 ? '1er' : `${i + 1}e`;
+const plainName = d => d.name.replace(/ \([^)]*\)$/, '');
+
 function drawRecap() {
   $('recap').hidden = !closed();
-  if (!closed()) return;
-  const l = data.lobby, top = standings().filter(x => x[1] > 0), n = data.drinks.length, photos = data.messages.filter(m => m.photo).length;
-  const count = {};
-  data.drinks.forEach(d => { count[d.name] = (count[d.name] || 0) + 1; });
-  const star = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
-  const stat = (v, label) => h('p', {}, h('b', {}, v), h('small', {}, label));
-  fill($('recap'), h('div', { class: 'card' },
-    h('h2', {}, 'Bilan de la soirée'),
-    h('p', { class: 'muted' }, `${day(startOf(l))}, de ${hour(startOf(l))} à ${hour(l.end)}. Les compteurs sont figés, le chat et les photos restent ouverts.`),
-    h('div', { class: 'stats' },
-      lasted(l) && stat(lasted(l), 'de soirée'), stat(data.members.length, data.members.length > 1 ? 'personnes' : 'personne'),
-      stat(n, n > 1 ? 'verres' : 'verre'), stat(fmt1(sumEp(data.drinks)), 'EP en tout'),
-      stat(data.pees.length, data.pees.length > 1 ? 'pipis' : 'pipi'), stat(photos, photos > 1 ? 'photos' : 'photo')),
-    star && star[1] > 1 && h('p', {}, 'Boisson de la soirée : ', h('b', {}, star[0]), `, ${star[1]} fois.`),
-    top.length > 0 && podium(top.slice(0, 3)),
-    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => openTab('rank') }, 'Classements'), h('button', { class: 'btn ghost', onclick: () => openTab('curve') }, 'Courbes')),
-    isOwner() && h('button', { class: 'btn ghost', onclick: reopen }, 'Rouvrir la soirée')));
+  if (!closed()) return fill($('recap'));
+  const l = data.lobby, n = data.drinks.length, people = stats(), byEp = ranked(people, RANKS[0]);
+  const place = v => byEp.findIndex(x => x.n === v), me = people.find(p => p.id === selfId());
+  const go = (id, by) => () => { if (by) rankBy = by; openTab(id); };
+  const head = (title, label, run) => h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, title), label && h('button', { class: 'link', onclick: run }, label));
+  const key = (v, label) => h('p', {}, h('b', {}, v), h('small', {}, label));
+
+  // Podium : le premier au milieu. Ex æquo, même marche.
+  const top = byEp.filter(x => x.n > 0).slice(0, 3);
+  const step = x => x && h('button', { class: 'step p' + (place(x.n) + 1), onclick: () => memberSheet(x.p.id) },
+    avatar(x.p, 'mid'), h('b', {}, x.p.name), h('span', { class: 'block' }, h('i', { 'aria-hidden': 'true' }, ['🥇', '🥈', '🥉'][place(x.n)]), h('span', {}, fmt1(x.n) + '\u00a0EP')));
+
+  // Titres : un gagnant par catégorie, seulement s'il y en a un vrai.
+  const titles = RANKS.filter(r => TITLES[r.id]).map(r => {
+    const rows = ranked(people, r), best = rows[0], ties = rows.filter(x => x.n === best?.n);
+    if (!best || !rows.some(x => x.n > 0) || ties.length > 2 || (r.low && people.length < 3)) return null;
+    return h('button', { class: 'tile', onclick: go('rank', r.id) }, h('span', { class: 'emo', 'aria-hidden': 'true' }, r.icon),
+      h('small', {}, TITLES[r.id]), h('b', {}, ties.map(x => x.p.name).join(' et ')), h('small', { class: 'v' }, r.show(best.n)));
+  }).filter(Boolean);
+
+  // Verres par heure, regroupés si la soirée est très longue.
+  const hours = data.drinks.map(d => Math.floor(d.at / 3600e3)), h0 = Math.min(...hours), wide = Math.ceil((Math.max(...hours) - h0 + 1) / 12);
+  const bins = n ? Array.from({ length: Math.floor((Math.max(...hours) - h0) / wide) + 1 }, (_, i) => ({ t: (h0 + i * wide) * 3600e3, n: hours.filter(x => Math.floor((x - h0) / wide) === i).length })) : [];
+  const most = Math.max(...bins.map(b => b.n)), rush = bins.find(b => b.n === most), hh = t => new Date(t).getHours() + '\u00a0h';
+
+  // Les boissons les plus servies, toutes tailles confondues.
+  const count = new Map();
+  data.drinks.forEach(d => count.set(plainName(d), (count.get(plainName(d)) || 0) + 1));
+  const menu = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr')).slice(0, 5);
+  const pics = data.messages.filter(m => m.photo).reverse();
+  const mineTop = me?.drinks.length > 0 && [...me.drinks.reduce((m, d) => m.set(plainName(d), (m.get(plainName(d)) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1])[0];
+
+  fill($('recap'),
+    h('section', { class: 'card finale' }, logo(l, 'big'), h('h2', {}, l.name),
+      h('p', { class: 'muted' }, `${day(startOf(l))}, de ${hour(startOf(l))} à ${hour(l.end)}`, l.place && h('span', {}, l.place)),
+      h('div', { class: 'keys' }, lasted(l) ? key(lasted(l), 'de soirée') : key(data.members.length, data.members.length > 1 ? 'personnes' : 'personne'), key(n, n > 1 ? 'verres' : 'verre'), key(fmt1(sumEp(data.drinks)), 'EP en tout')),
+      h('div', { class: 'faces' }, people.map(p => h('button', { 'aria-label': `Voir la fiche de ${p.name}`, onclick: () => memberSheet(p.id) }, avatar(p)))),
+      h('button', { class: 'btn', onclick: shareRecap }, icon('share'), 'Partager le bilan')),
+    !me && h('div', { class: 'note' }, 'Tu consultes cette soirée. ', h('button', { class: 'link', onclick: pickSheet }, 'J’y étais')),
+
+    top.length > 0 ? h('section', {}, head('Le podium', people.length > 3 && 'Classement complet', go('rank', 'ep')), h('div', { class: 'podium' }, step(top[1]), step(top[0]), step(top[2])))
+      : h('p', { class: 'empty' }, 'Une soirée sans un seul verre. Respect. 😇'),
+
+    me && h('section', {}, head('Ta soirée', me.drinks.length + me.foods + me.pees > 0 && 'Le détail', () => memberSheet(me.id)), h('div', { class: 'card' },
+      h('p', {}, me.ep > 0 ? [h('b', {}, `${nth(place(me.ep))} sur ${people.length}`), `, ${tierOf(me.ep).emoji} ${tierOf(me.ep).title}`] : 'Pas un verre de la soirée. 😇'),
+      h('div', { class: 'keys four-k' }, key(fmt1(me.ep), 'EP'), key(me.drinks.length, me.drinks.length > 1 ? 'verres' : 'verre'), key(g2(me.bac), 'g/L au pic'), key(me.pees, me.pees > 1 ? 'pipis' : 'pipi')),
+      mineTop && h('p', { class: 'muted' }, `Ta boisson : ${mineTop[0]}${mineTop[1] > 1 ? `, ${mineTop[1]} fois` : ''}.`))),
+
+    titles.length > 0 && h('section', {}, head('Les titres'), h('div', { class: 'grid awards' }, titles)),
+
+    bins.length > 1 && h('section', {}, head('Le rythme', 'Les courbes', go('curve')), h('div', { class: 'card' },
+      h('p', {}, 'Heure de pointe : ', h('b', {}, hh(rush.t)), `, ${most} verre${most > 1 ? 's' : ''}.`),
+      h('div', { class: 'bars', role: 'img', 'aria-label': 'Verres par heure : ' + bins.map(b => `${hh(b.t)}, ${b.n}`).join(' ; ') },
+        bins.map(b => h('div', { class: b === rush ? 'max' : null }, h('small', {}, b.n || ''), h('i', { style: { height: Math.max(b.n / most * 100, b.n ? 4 : 1) + 'px' } }), h('small', {}, hh(b.t))))))),
+
+    menu.length > 0 && h('section', {}, head('Au bar', 'Le fil', go('feed')), h('ul', { class: 'card menu' }, menu.map(([name, k]) =>
+      h('li', {}, h('span', {}, name), h('b', {}, k), h('i', { style: { width: k / menu[0][1] * 100 + '%' } }))))),
+
+    h('section', {}, head('Les photos', pics.length ? 'Tout voir' : 'En ajouter', () => { chatView = pics.length ? 'photos' : 'all'; drawChatView(); openTab('chat'); }),
+      pics.length ? h('div', { class: 'photos' }, pics.slice(0, 6).map(photo)) : h('p', { class: 'muted' }, 'Aucune pour l’instant. Le chat reste ouvert pour les souvenirs du lendemain.')),
+
+    isOwner() && h('button', { class: 'btn ghost', onclick: reopen }, 'Rouvrir la soirée'));
+}
+
+// Le bilan en texte, pour un groupe de discussion. Sans lien : il ouvrirait toute la soirée.
+function shareRecap() {
+  const l = data.lobby, people = stats(), n = data.drinks.length, rows = ranked(people, RANKS[0]).filter(x => x.n > 0);
+  const best = id => { const r = RANKS.find(x => x.id === id), x = ranked(people, r)[0]; return x?.n > 0 && `${r.icon} ${TITLES[id]} : ${x.p.name}, ${r.show(x.n)}`; };
+  const text = [`🏁 ${l.name}, ${day(startOf(l))}`,
+    [lasted(l), `${people.length} ${people.length > 1 ? 'personnes' : 'personne'}`, `${n} ${n > 1 ? 'verres' : 'verre'}`, fmt1(sumEp(data.drinks)) + ' EP'].filter(Boolean).join(' · '), '',
+    ...rows.slice(0, 3).map(x => `${['🥇', '🥈', '🥉'][rows.findIndex(y => y.n === x.n)]} ${x.p.name}, ${fmt1(x.n)} EP`),
+    ...['pee', 'mix', 'talk'].map(best).filter(Boolean)].join('\n').replace(/\u00a0/g, ' ');
+  const copy = () => navigator.clipboard.writeText(text).then(() => toast('Bilan copié. Colle-le dans ton groupe.'), () => toast('Copie impossible sur ce navigateur.'));
+  navigator.share ? navigator.share({ text }).catch(e => { if (e.name !== 'AbortError') copy(); }) : copy();
 }
 function closeSheet() {
   const c = code;
@@ -535,7 +599,7 @@ function closeSheet() {
     const end = last && Date.now() - last > 2 * 3600e3 ? last : Date.now();
     store.setEnd(c, end).catch(onLink);
     openTab('drink');
-    toast('Soirée fermée. Elle est dans ton historique.');
+    toast('Soirée fermée, voici le bilan.');
   });
 }
 function reopen() { store.setEnd(code, null).catch(onLink); toast('Soirée rouverte.'); }
@@ -1055,14 +1119,16 @@ const RANKS = [
   { id: 'wise', icon: '😇', name: 'Les sages', of: p => p.ep, show: n => fmt1(n) + '\u00a0EP', low: true },
 ];
 let rankBy = 'ep';
+const stats = () => ranking(data.members, data.drinks).map(m => {
+  const foods = data.foods.filter(f => f.m === m.id);
+  // Soirée fermée : le taux du moment n'a plus de sens, on garde le plus haut.
+  return { ...m, foods: foods.length, pees: peesOf(m.id), vol: m.drinks.reduce((s, d) => s + d.vol, 0), msgs: data.messages.filter(x => x.by === m.id), bac: (closed() ? bacPeak : bacNow)(m, m.drinks, foods) };
+});
+const ranked = (people, r) => people.map(p => ({ p, n: r.of(p) })).sort((a, b) => (r.low ? a.n - b.n : b.n - a.n) || a.p.name.localeCompare(b.p.name, 'fr'));
 
 function drawRank() {
-  if (same($('pane-rank'), rankBy, data.members, data.drinks, data.pees, data.foods, data.messages, Math.floor(Date.now() / 60e3))) return;
-  const people = ranking(data.members, data.drinks).map(m => {
-    const foods = data.foods.filter(f => f.m === m.id);
-    return { ...m, foods: foods.length, pees: peesOf(m.id), vol: m.drinks.reduce((s, d) => s + d.vol, 0), msgs: data.messages.filter(x => x.by === m.id), bac: bacNow(m, m.drinks, foods) };
-  });
-  const sorted = r => people.map(p => ({ p, n: r.of(p) })).sort((a, b) => (r.low ? a.n - b.n : b.n - a.n) || a.p.name.localeCompare(b.p.name, 'fr'));
+  if (same($('pane-rank'), rankBy, data.members, data.drinks, data.pees, data.foods, data.messages, data.lobby.end || Math.floor(Date.now() / 60e3))) return;
+  const people = stats(), sorted = r => ranked(people, r);
   const r = RANKS.find(x => x.id === rankBy), rows = sorted(r), medals = ['🥇', '🥈', '🥉'];
   // Ex æquo : même place, même médaille.
   const place = n => rows.findIndex(x => x.n === n);
@@ -1114,7 +1180,7 @@ function memberSheet(id) {
       h('p', {}, h('b', {}, about || 'Profil non rempli')), l && h('p', {}, l.emoji + ' ' + l.title))),
     h('div', { class: 'stats' },
       h('p', {}, h('b', {}, fmt1(totalOf(id))), h('small', {}, 'EP')),
-      h('p', {}, h('b', {}, bacNow(m, rows, data.foods.filter(f => f.m === id)).toFixed(2).replace('.', ',')), h('small', {}, 'g/L estimés')),
+      h('p', {}, h('b', {}, g2((closed() ? bacPeak : bacNow)(m, rows, data.foods.filter(f => f.m === id)))), h('small', {}, closed() ? 'g/L au pic, estimé' : 'g/L estimés')),
       h('p', {}, h('b', {}, rows.length), h('small', {}, rows.length > 1 ? 'verres' : 'verre')),
       h('p', {}, h('b', {}, peesOf(id)), h('small', {}, peesOf(id) > 1 ? 'pipis' : 'pipi'))),
     h('p', { class: 'center' }, t.emoji + ' ' + t.title),
@@ -1123,7 +1189,7 @@ function memberSheet(id) {
     m.links && h('p', { class: 'muted' }, `Profil suivi sur ${m.links.length + 1} téléphones.`),
     linked && h('button', { class: 'btn ghost', onclick: () => { d.close(); store.unlink(code, store.uid); toast(`Ce téléphone ne suit plus ${m.name}.`); } }, 'Détacher ce téléphone'),
     !linked && others.length > 0 && (own || isOwner()) && h('button', { class: 'btn ghost', onclick: () => { d.close(); others.forEach(x => store.unlink(code, x)); toast('Profil détaché des autres téléphones.'); } }, 'Détacher les autres téléphones'),
-    journal(id).length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant.') :
+    journal(id).length === 0 ? h('p', { class: 'empty' }, closed() ? 'Aucun verre noté.' : 'Aucun verre pour l’instant.') :
       h('ul', { class: 'list' }, journal(id).map(x => row(x, false))),
     !self && !closed() && (guest || isOwner()) && h('button', { class: 'btn ghost', onclick: () => {
       d.close();
@@ -1138,6 +1204,7 @@ function partySheet() {
       h('p', {}, day(startOf(l)) + ' à ' + hour(startOf(l)), h('small', {}, `${data.members.length} ${data.members.length > 1 ? 'personnes' : 'personne'} · code ${code}`))),
     (l.place || l.lat != null) && h('a', { class: 'btn ghost', href: mapUrl(l), target: '_blank', rel: 'noopener' }, icon('pin'), l.place || 'Voir la position'),
     l.end && h('p', { class: 'note' }, `Fermée. ${lasted(l) ? 'Elle a duré ' + lasted(l) + '.' : ''}`),
+    l.end && h('button', { class: 'btn ghost', onclick: () => { d.close(); shareSheet(code); } }, 'Lien pour la revoir'),
     isOwner() ? [h('button', { class: 'btn', onclick: () => { d.close(); editSheet(); } }, 'Modifier la soirée'),
       h('button', { class: 'btn ghost', onclick: () => { d.close(); l.end ? reopen() : closeSheet(); } }, l.end ? 'Rouvrir la soirée' : 'Fermer la soirée')]
       : h('p', { class: 'muted' }, 'Seule la personne qui a créé la soirée peut la modifier.'));
@@ -1197,14 +1264,14 @@ function shareSheet(c) {
   qr.firstChild.setAttribute('d', path);
 
   const copy = () => navigator.clipboard.writeText(url).then(() => toast('Lien copié.'), () => toast('Copie impossible : dicte le code.'));
-  sheet('Inviter',
+  sheet(closed() ? 'Revoir la soirée' : 'Inviter',
     !store.live && h('p', { class: 'note' }, 'Mode solo : les autres ne pourront rejoindre qu’une fois la base branchée.'),
     h('p', { class: 'muted' }, closed() ? 'La soirée est fermée : ce lien sert à la consulter.' : 'Fais scanner, envoie le lien ou dicte le code.'),
     qr, h('p', { class: 'code' }, c),
     h('div', { class: 'row' },
       h('button', { class: 'btn ghost', onclick: copy }, 'Copier le lien'),
       navigator.share && h('button', { class: 'btn', onclick: () =>
-        navigator.share({ title: 'EP Tracker', text: `Rejoins la soirée, code ${c}`, url }).catch(() => {}) }, 'Envoyer')));
+        navigator.share({ title: 'EP Tracker', text: closed() ? `Revois la soirée, code ${c}` : `Rejoins la soirée, code ${c}`, url }).catch(() => {}) }, 'Envoyer')));
 }
 
 function infoSheet() {

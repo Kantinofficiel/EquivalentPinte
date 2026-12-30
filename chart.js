@@ -29,6 +29,13 @@ export function bacNow(m, drinks, foods) {
   return bacCurve(drinks, bodyOf(m), Math.min(now, ...drinks.map(d => d.at)), now, foods).at(-1)[1];
 }
 
+// Taux le plus haut de la soirée.
+export function bacPeak(m, drinks, foods) {
+  if (!drinks.length) return 0;
+  const at = drinks.map(d => d.at);
+  return Math.max(...bacCurve(drinks, bodyOf(m), Math.min(...at), Math.max(...at) + 3 * 3600e3, foods).map(p => p[1]));
+}
+
 // L'explication reste ouverte quand le graphique se redessine, chaque minute.
 let helpOpen = false;
 // Pas de redessin pendant que le doigt lit la courbe : on le garde pour après.
