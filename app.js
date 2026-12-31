@@ -413,6 +413,7 @@ function readHomes(list, members) {
 }
 // Choppes : m avec w (dans la soirée) ou n (un prénom), notée par n'importe qui. Les deux personnes citées peuvent la faire retirer pour tout le monde.
 const KISSES = [['😗', 'Smack'], ['😘', 'Petit bisou'], ['💋', 'Vraie pelle'], ['🔥', 'Torride'], ['🎯', 'Pour un gage'], ['🥴', 'À oublier']];
+const CHARM = [['😍', 'Canon'], ['😏', 'Séduisant(e)'], ['😊', 'Mignon(ne)'], ['🤷', 'Pas mon genre']];
 function readKisses(list, members) {
   const canon = id => members.find(p => p.id === id || p.links?.includes(id)), out = [], off = [];
   for (const x of list) {
@@ -422,7 +423,7 @@ function readKisses(list, members) {
     if (typeof o.no === 'string') { off.push([o.no, x.by]); continue; }
     const m = canon(o.m), w = typeof o.w === 'string' ? canon(o.w) : null;
     if (!m || w?.id === m.id) continue;
-    out.push({ id: x.id, m: m.id, w: w?.id || null, name: w ? w.name : clean(typeof o.n === 'string' ? o.n : '', 20) || 'quelqu’un', kind: KISSES[o.k] || KISSES[0], hearts: Number.isInteger(o.q) && o.q >= 1 && o.q <= 5 ? o.q : 0, from: m.id !== x.by && m.by !== (x.from || x.by) ? x.by : null, note: clean(typeof o.t === 'string' ? o.t : '', 200), at: x.at, msg: x });
+    out.push({ id: x.id, m: m.id, w: w?.id || null, name: w ? w.name : clean(typeof o.n === 'string' ? o.n : '', 20) || 'quelqu’un', kind: KISSES[o.k] || KISSES[0], charm: CHARM[o.s] || null, from: m.id !== x.by && m.by !== (x.from || x.by) ? x.by : null, note: clean(typeof o.t === 'string' ? o.t : '', 200), at: x.at, msg: x });
   }
   const kept = out.filter(k => !off.some(([id, by]) => id === k.id && (by === k.w || by === k.m)));
   // Les deux l'ont notée chacun de leur côté : une seule fois.
@@ -1483,14 +1484,13 @@ function welcome(c, then) {
 
 // ---------- choppes ----------
 
-const hearts = n => '❤️'.repeat(n) + '🤍'.repeat(5 - n);
 function kissRow(k, done) {
   const drop = canDelete(k.msg) && !closed() ? ['Supprimer', () => ask('Supprimer cette choppe\u00a0?', 'Elle disparaît pour tout le monde.', 'Supprimer', () => { store.deleteMessage(code, k.id, k.msg.photo); done?.(); })]
     : k.w === selfId() || k.m === selfId() ? ['Retirer', () => ask('Retirer cette choppe\u00a0?', `${nameOf(k.from || k.m)} t’a cité. Elle disparaît pour tout le monde.`, 'Retirer', async () => { await tellKiss({ no: k.id }); done?.(); })] : null;
   return h('li', { class: 'card kiss' },
     h('div', { class: 'cover-row' }, avatar(who(k.m)), h('p', { class: 'grow' }, h('b', {}, `${nameOf(k.m)} et ${k.name}`), h('small', {}, `${when(k.at)} · ${k.kind[0]} ${k.kind[1]}${k.from ? ` · noté par ${nameOf(k.from)}` : ''}`)),
       drop && h('button', { class: 'link', onclick: drop[1] }, drop[0])),
-    k.hearts > 0 && h('p', { role: 'img', 'aria-label': `Le baiser : ${k.hearts} sur 5` }, hearts(k.hearts)), k.note && h('p', {}, k.note), k.msg.photo && photo({ ...k.msg, text: k.note }));
+    k.charm && h('p', {}, `${k.charm[0]} ${k.charm[1]}`), k.note && h('p', {}, k.note), k.msg.photo && photo({ ...k.msg, text: k.note }));
 }
 const tellKiss = extra('kiss');
 function kissView(id) {
@@ -1502,8 +1502,8 @@ function kissView(id) {
 }
 function kissSheet() {
   if (!active) return toast('Rejoins d’abord la soirée.');
-  let m = active, w = null, kind = 2, q = 0, pic = null;
-  const crew = h('div', { class: 'crew' }), whose = h('div', { class: 'crew' }), title = h('span', { class: 'lab' }), seen = h('div', {}), kinds = h('div', { class: 'grid' }), rate = h('div', { class: 'seg' }), shot = h('div', { class: 'thumb' });
+  let m = active, w = null, kind = 2, charm = null, pic = null;
+  const crew = h('div', { class: 'crew' }), whose = h('div', { class: 'crew' }), title = h('span', { class: 'lab' }), seen = h('div', {}), kinds = h('div', { class: 'grid' }), rate = h('div', { class: 'grid' }), shot = h('div', { class: 'thumb' });
   const name = h('input', { id: 'kiss-name', maxlength: 20, autocomplete: 'off', placeholder: 'Prénom, facultatif', oninput: () => { if (name.value && w) { w = null; draw(); } } });
   const note = h('input', { id: 'kiss-note', maxlength: 200, autocomplete: 'off', placeholder: 'ex : sur la piste, à minuit pile' });
   const ok = h('input', { type: 'checkbox', id: 'kiss-ok' });
@@ -1514,7 +1514,7 @@ function kissSheet() {
     fill(seen, had > 0 && h('button', { type: 'button', class: 'btn ghost', onclick: () => { d.close(); kissView(m); } }, `Voir ${had > 1 ? `les ${had}` : 'la'} de ce soir`));
     fill(crew, others.map(p => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(w === p.id), onclick: () => { w = w === p.id ? null : p.id; if (w) name.value = ''; draw(); } }, avatar(p), h('span', {}, p.name))));
     fill(kinds, KISSES.map(([i, t], n) => h('button', { type: 'button', class: 'level', 'aria-pressed': String(kind === n), onclick: () => { kind = n; draw(); } }, h('span', { 'aria-hidden': 'true' }, i), t)));
-    fill(rate, [1, 2, 3, 4, 5].map(n => h('button', { type: 'button', 'aria-label': `${n} sur 5`, 'aria-pressed': String(q === n), onclick: () => { q = q === n ? 0 : n; draw(); } }, n <= q ? '❤️' : '🤍')));
+    fill(rate, CHARM.map(([i, t], n) => h('button', { type: 'button', class: 'level', 'aria-pressed': String(charm === n), onclick: () => { charm = charm === n ? null : n; draw(); } }, h('span', { 'aria-hidden': 'true' }, i), t)));
     fill(shot, pic ? [h('img', { src: pic, alt: 'Photo à envoyer' }), h('button', { type: 'button', class: 'link', onclick: () => { pic = null; ok.checked = false; draw(); } }, 'Retirer'),
       h('label', { class: 'check', for: 'kiss-ok' }, ok, 'Tout le monde sur la photo est d’accord')]
       : h('button', { type: 'button', class: 'btn ghost', onclick: () => pickPhoto(async f => { try { pic = await shrink(f, 1280, 330000); draw(); } catch { toast('Cette image ne s’ouvre pas. Essaie une autre photo.'); } }) }, icon('photo'), 'Ajouter une photo'));
@@ -1528,11 +1528,11 @@ function kissSheet() {
       const go = e.target.querySelector('.btn:last-child');
       go.disabled = true;
       const n = clean(name.value, 20), t = clean(note.value, 200);
-      if (await tellKiss({ m, k: kind, ...(w ? { w } : n ? { n } : {}), ...(q ? { q } : {}), ...(t ? { t } : {}) }, null, pic)) { d.close(); toast('💋 C’est noté.'); } else go.disabled = false;
+      if (await tellKiss({ m, k: kind, ...(w ? { w } : n ? { n } : {}), ...(charm != null ? { s: charm } : {}), ...(t ? { t } : {}) }, null, pic)) { d.close(); toast('💋 C’est noté.'); } else go.disabled = false;
     } },
       title, crew,
       h('div', { class: 'f' }, h('label', { for: 'kiss-name' }, 'Ou quelqu’un hors de la soirée'), name),
-      h('span', { class: 'lab' }, 'Quel genre'), kinds, h('span', { class: 'lab' }, 'Le baiser, sur 5'), rate,
+      h('span', { class: 'lab' }, 'Quel genre'), kinds, h('span', { class: 'lab' }, 'Séduisant(e)\u00a0? Facultatif'), rate,
       h('div', { class: 'f' }, h('label', { for: 'kiss-note' }, 'Détails'), note), shot,
       h('p', { class: 'muted' }, 'Toute la soirée le voit. Les personnes citées sont prévenues et peuvent faire retirer la choppe.'),
       h('button', { class: 'btn' }, 'Noter')));
