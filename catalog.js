@@ -521,9 +521,21 @@ Irish coffee;8;20;whisky cafe
 Grog;8;20;rhum
 B-52;26;6;shooter
 Kamikaze;25;5;shooter vodka`,
-zero: `Eau;0;verre
-Soda;0;coca cola
-Jus de fruits;0
+zero: `Eau;0;verre plate
+Eau gazeuse;0;petillante perrier san pellegrino badoit
+Soda;0;soft
+Coca-Cola;0;coca pepsi soda soft
+Coca zéro;0;light max soda soft
+Limonade;0;sprite 7up soft
+Orangina;0;fanta soda soft
+Thé glacé;0;ice tea lipton soft
+Sirop à l’eau;0;grenadine menthe diabolo soft
+Tonic;0;schweppes soft
+Ginger beer;0;gingembre soft
+Boisson énergisante;0;red bull monster redbull soft
+Jus de fruits;0;orange pomme ananas soft
+Café;0;expresso
+Thé;0;infusion tisane
 Bière sans alcool 0,0;0;heineken tourtel
 Bière désalcoolisée;0.5
 Vin sans alcool;0.5

@@ -1,7 +1,7 @@
 import { firebaseConfig } from './config.js';
 import {
   DRINKS, RATIOS, TIERS, GAUGE_MAX, PURE_CL_PER_EP,
-  ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES, FOODS, sipTime, newId, alike,
+  ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES, FOODS, sipTime, newId, alike, fold,
 } from './logic.js';
 import { CATS, CATALOG, search } from './catalog.js';
 import { $, h, fill, icon, avatar, toast, banner, sheet, ask, shrink, pickPhoto } from './ui.js';
@@ -65,7 +65,29 @@ const explain = e => {
   if (m === 'full') return 'Le stockage de ce téléphone est plein.';
   return 'Ça n’a pas marché. Réessaie.';
 };
-const onError = e => { console.error(e); toast(explain(e)); };
+// soft : l'écoute va reprendre seule, inutile d'alerter.
+const onError = (e, soft) => { if (broken(e)) return revive(); if (soft) return console.warn(e); console.error(e); toast(explain(e)); };
+// Stockage du navigateur coupé (iPhone, après un passage en arrière-plan) : seule une relance de la page le répare.
+const broken = e => /INTERNAL ASSERTION|Indexed ?D(B|atabase)|database connection is clos/i.test(`${e?.name} ${e?.message || e}`) && !/quota/i.test(e?.message || '');
+function revive() {
+  let last = 0;
+  try { last = Number(sessionStorage.getItem('ep2_revive')) || 0; } catch {}
+  if (Date.now() - last < 60e3) return toast('La connexion a sauté. Ferme et rouvre l’appli.');
+  try { sessionStorage.setItem('ep2_revive', Date.now()); } catch {}
+  location.reload();
+}
+addEventListener('unhandledrejection', e => { if (broken(e.reason)) revive(); });
+addEventListener('error', e => { if (e.error && broken(e.error)) revive(); });
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  photosAgain();
+  if (!code || !store?.ping || Date.now() - hiddenAt < 60e3) return;
+  for (let i = 0; i < 2; i++) {
+    try { await store.ping(code); return; } catch (e) { if (broken(e)) return revive(); if (!navigator.onLine || document.hidden || e.message !== 'slow') return; }
+  }
+  if (!document.querySelector('dialog[open]')) revive();
+});
 
 // ---------- état ----------
 
@@ -421,7 +443,7 @@ function homeSheet() {
   sheet('Bien rentré ?', box).addEventListener('close', () => { homeDraw = null; });
   homeDraw();
 }
-const map = mapUI({ ...shared, lobby: () => data.lobby, geo: () => data.geo, drinks: () => data.drinks, closed: () => closed(), inside: () => data.members.some(m => m.id === selfId()), local: t => local(t), send: extra('geo'),
+const map = mapUI({ ...shared, lobby: () => data.lobby, geo: () => data.geo, drinks: () => data.drinks.filter(boozy), closed: () => closed(), inside: () => data.members.some(m => m.id === selfId()), local: t => local(t), send: extra('geo'),
   askWhere: () => { store.addMessage(code, { text: '📍 Vous êtes où ? Ouvrez l’onglet Carte et appuyez sur « Je suis là ».' }).then(() => toast('Message envoyé dans le chat.'), onError); },
   remove: m => store.deleteMessage(code, m.id), canDelete: m => shared.mineMsg(m) || isOwner() });
 
@@ -686,6 +708,8 @@ function drawDrink() {
   fill($('pee-n'), peesOf(active));
   fill($('puke-n'), pukesOf(active).length);
   fill($('home-n'), data.homes.size);
+  fill($('water-n'), dryOf(active, true));
+  fill($('soft-n'), dryOf(active, false));
   const me = mine();
   if (!me.length) {
     fill($('people'), h('p', { class: 'note grow' }, 'Tu ne fais plus partie de cette soirée.'),
@@ -720,26 +744,26 @@ function drawDrink() {
   $('again').hidden = !again.length;
   $('steal').hidden = !stealable().length;
   fill($('again'), h('span', { class: 'muted' }, 'Refaire'), again.map(d => h('button', { class: 'chip', onclick: () => drink({ ...d, vol: d.raw }) }, d.name)));
-  const log = journal(active);
+  const log = journal(active), glasses = own.filter(boozy).length;
   fill($('mylog'), h('section', {},
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, active ? 'Journal de ' + nameOf(active) : 'Journal'),
-      own.length > 0 && h('span', { class: 'muted' }, own.length + (own.length > 1 ? ' verres' : ' verre'))),
+      glasses > 0 && h('span', { class: 'muted' }, glasses + (glasses > 1 ? ' verres' : ' verre'))),
     log.length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant. Santé\u00a0! 🥂') :
       h('ul', { class: 'list' }, log.map(d => row(d, true)))));
 }
 
 // ---------- soirée fermée ----------
 
-const TITLES = { bac: 'Pic d’alcoolémie', pee: 'Roi du pipi', litre: 'La descente', mix: 'L’explorateur', strong: 'Le plus corsé', steel: 'Vessie d’acier', duel: 'Le champion des défis', thief: 'Le pickpocket', food: 'Le gourmand', talk: 'Le bavard', pics: 'Le paparazzi', wise: 'Le sage' };
+const TITLES = { water: 'Le mieux hydraté', bac: 'Pic d’alcoolémie', pee: 'Roi du pipi', litre: 'La descente', mix: 'L’explorateur', strong: 'Le plus corsé', steel: 'Vessie d’acier', duel: 'Le champion des défis', thief: 'Le pickpocket', food: 'Le gourmand', talk: 'Le bavard', pics: 'Le paparazzi', wise: 'Le sage' };
 const nth = i => i === 0 ? '1er' : `${i + 1}e`;
 const plainName = d => d.name.replace(/ \([^)]*\)$/, '');
 
 function drawRecap() {
   $('recap').hidden = !closed();
   if (!closed()) return ['recap-top', 'talk-head', 'talk-list', 'recap-rest'].forEach(id => fill($(id)));
-  const l = data.lobby, n = data.drinks.length, people = stats(), byEp = ranked(people, RANKS[0]);
+  const l = data.lobby, n = data.drinks.filter(boozy).length, people = stats(), byEp = ranked(people, RANKS[0]);
   const place = v => byEp.findIndex(x => x.n === v), me = people.find(p => p.id === selfId());
-  const stops = stopsOf(l, data.geo, data.drinks);
+  const stops = stopsOf(l, data.geo, data.drinks.filter(boozy));
   const sick = me ? pukesOf(me.id) : [];
   const go = (id, by) => () => { if (by) rankBy = by; openTab(id); };
   const head = (title, label, run) => h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, title), label && h('button', { class: 'link', onclick: run }, label));
@@ -759,7 +783,7 @@ function drawRecap() {
   }).filter(Boolean);
 
   // Verres par heure, regroupés si la soirée est très longue.
-  const hours = data.drinks.map(d => Math.floor(d.at / 3600e3)), h0 = Math.min(...hours), wide = Math.ceil((Math.max(...hours) - h0 + 1) / 12);
+  const hours = data.drinks.filter(boozy).map(d => Math.floor(d.at / 3600e3)), h0 = Math.min(...hours), wide = Math.ceil((Math.max(...hours) - h0 + 1) / 12);
   const bins = n ? Array.from({ length: Math.floor((Math.max(...hours) - h0) / wide) + 1 }, (_, i) => ({ t: (h0 + i * wide) * 3600e3, n: hours.filter(x => Math.floor((x - h0) / wide) === i).length })) : [];
   const most = Math.max(...bins.map(b => b.n)), rush = bins.find(b => b.n === most), hh = t => new Date(t).getHours() + '\u00a0h';
 
@@ -783,7 +807,7 @@ function drawRecap() {
 
     me && h('section', {}, head('Ta soirée', me.drinks.length + me.foods + me.pees + sick.length > 0 && 'Le détail', () => memberSheet(me.id)), h('div', { class: 'card' },
       h('p', {}, me.ep > 0 ? [h('b', {}, `${nth(place(me.ep))} sur ${people.length}`), `, ${tierOf(me.ep).emoji} ${tierOf(me.ep).title}`] : 'Pas un verre de la soirée. 😇'),
-      h('div', { class: 'keys four-k' }, key(fmt1(me.ep), 'EP'), key(me.drinks.length, me.drinks.length > 1 ? 'verres' : 'verre'), key(g2(me.bac), 'g/L au pic'), key(me.pees, me.pees > 1 ? 'pipis' : 'pipi')),
+      h('div', { class: 'keys four-k' }, key(fmt1(me.ep), 'EP'), key(me.glasses, me.glasses > 1 ? 'verres' : 'verre'), key(g2(me.bac), 'g/L au pic'), key(me.pees, me.pees > 1 ? 'pipis' : 'pipi')),
       mineTop && h('p', { class: 'muted' }, `Ta boisson : ${mineTop[0]}${mineTop[1] > 1 ? `, ${mineTop[1]} fois` : ''}.`),
       sick.length > 0 && h('p', { class: 'muted' }, `${sick.length}\u00a0${sick.length > 1 ? 'vomis' : 'vomi'} : ${PUKES.map(([n, , k]) => [k.toLowerCase(), sick.filter(x => x.name === n).length]).filter(x => x[1]).map(([k, x]) => (sick.length > 1 ? x + '\u00a0' : '') + k + (x > 1 && !k.endsWith('s') ? 's' : '')).join(', ')}.`))));
 
@@ -820,7 +844,7 @@ function drawRecap() {
 
 // Le bilan en texte, pour un groupe de discussion. Sans lien : il ouvrirait toute la soirée.
 function shareRecap() {
-  const l = data.lobby, people = stats(), n = data.drinks.length, rows = ranked(people, RANKS[0]).filter(x => x.n > 0);
+  const l = data.lobby, people = stats(), n = data.drinks.filter(boozy).length, rows = ranked(people, RANKS[0]).filter(x => x.n > 0);
   const best = id => { const r = RANKS.find(x => x.id === id), x = ranked(people, r)[0]; return x?.n > 0 && `${r.icon} ${TITLES[id]} : ${x.p.name}, ${r.show(x.n)}`; };
   const text = [`🏁 ${l.name}, ${day(startOf(l))}`,
     [lasted(l), `${people.length} ${people.length > 1 ? 'personnes' : 'personne'}`, `${n} ${n > 1 ? 'verres' : 'verre'}`, fmt1(sumEp(data.drinks)) + ' EP'].filter(Boolean).join(' · '), '',
@@ -848,6 +872,10 @@ function reopen() { store.setEnd(code, null).catch(onLink); toast('Soirée rouve
 
 // Verres, repas, pipis et vomis mélangés, du plus récent au plus ancien. Un repas a une taille, un verre a un volume.
 const both = () => [...data.drinks, ...data.empty, ...data.foods, ...data.pees, ...data.pukes].sort((a, b) => b.at - a.at);
+// Eau et softs : notés dans le journal, mais pas comptés comme des verres d'alcool.
+const boozy = d => d.abv > 0;
+const isWater = d => d.abv === 0 && /^eau\b/.test(fold(d.name));
+const dryOf = (id, water) => data.drinks.filter(d => d.m === id && d.abv === 0 && isWater(d) === water).length;
 const journal = id => both().filter(x => x.m === id);
 const peesOf = id => data.pees.filter(p => p.m === id).length;
 const pukesOf = id => data.pukes.filter(p => p.m === id);
@@ -882,18 +910,32 @@ const row = (d, del) => h('li', { class: 'item' },
   del && canChange(d) ? h('button', { class: 'grow edit', 'aria-label': 'Modifier ' + d.name, onclick: () => editDrink(d) }, h('b', {}, d.name), h('small', {}, detail(d), icon('pen')))
     : !del && drinkActs(d).length ? h('button', { class: 'grow edit', 'aria-label': `${d.name}, options`, onclick: () => drinkSheet(d) }, h('b', {}, d.name), h('small', {}, detail(d), icon('chev')))
     : h('span', { class: 'grow' }, h('b', {}, d.name), detail(d) && h('small', {}, detail(d))),
-  isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
+  isFood(d) ? h('span', { class: 'emo', 'aria-hidden': 'true' }, d.icon) : d.abv === 0 ? h('span', { class: 'emo', 'aria-hidden': 'true' }, isWater(d) ? '💧' : '🥤')
+    : h('span', { class: 'val' }, h('b', {}, fmt(ep(d.vol, d.abv))), '\u00a0EP'),
   del && canDelete(d) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ' + d.name, onclick: () => remove(d) }, icon('trash')));
 
 const canChange = d => !isFood(d) && !d.theft && canEdit(d) && !closed();
 
 // Voler un verre : tout ou partie passe de l'autre à moi, avec les EP.
 const canSteal = d => !isFood(d) && d.vol > 0 && !closed() && !!active && d.m !== active && data.members.some(m => m.id === d.m);
-const stealable = () => (closed() ? [] : data.drinks.filter(d => canSteal(d) && Date.now() - d.at < 6 * 3600e3).sort((a, b) => b.at - a.at).slice(0, 15));
+const stealable = () => (closed() ? [] : data.drinks.filter(canSteal).sort((a, b) => b.at - a.at));
 function stealList() {
-  const list = stealable();
-  const s = sheet('Voler un verre', h('p', { class: 'muted' }, 'Tu lui as pris son verre en vrai ? Choisis lequel.'), list.length ? h('ul', { class: 'list' }, list.map(d => h('li', {}, h('button', { class: 'item', onclick: () => { s.close(); stealSheet(d); } }, avatar(who(d.m)),
-    h('span', { class: 'grow' }, h('b', {}, d.name), h('small', {}, `${nameOf(d.m)} · ${when(d.at)}`)), h('span', { class: 'val vol' }, h('b', {}, fmt(d.vol), '\u00a0cl'), h('small', {}, fmt(ep(d.vol, d.abv)) + '\u00a0EP')))))) : h('p', { class: 'empty' }, 'Aucun verre à voler pour l’instant.'));
+  // Sans recherche, les verres récents. Avec, toute la soirée : par boisson, prénom ou heure.
+  const q = h('input', { type: 'search', id: 'steal-q', autocomplete: 'off', enterkeyhint: 'search', placeholder: 'Boisson, prénom ou heure', 'aria-label': 'Chercher un verre à voler' });
+  const out = h('div', { class: 'f' });
+  const line = d => h('li', {}, h('button', { class: 'item', onclick: () => { s.close(); stealSheet(d); } }, avatar(who(d.m)),
+    h('span', { class: 'grow' }, h('b', {}, d.name), h('small', {}, `${nameOf(d.m)} · ${when(d.at)}`)),
+    h('span', { class: 'val vol' }, h('b', {}, fmt(d.vol), '\u00a0cl'), d.abv !== 0 && h('small', {}, fmt(ep(d.vol, d.abv)) + '\u00a0EP'))));
+  const draw = () => {
+    const words = fold(q.value).split(' ').filter(Boolean), all = stealable(), recent = all.filter(d => Date.now() - d.at < 6 * 3600e3);
+    const list = words.length ? all.filter(d => { const t = ' ' + fold(`${d.name} ${nameOf(d.m)} ${when(d.at)}`); return words.every(w => t.includes(' ' + w)); }) : recent.length ? recent : all;
+    fill(out, list.length ? h('ul', { class: 'list' }, list.slice(0, 40).map(line)) : h('p', { class: 'empty' }, words.length ? `Aucun verre pour « ${q.value.trim()} ».` : 'Aucun verre à voler pour l’instant.'),
+      list.length > 40 && h('p', { class: 'muted center' }, `${list.length - 40} autres : précise ta recherche.`));
+  };
+  q.addEventListener('input', draw);
+  const s = sheet('Voler un verre', h('p', { class: 'muted' }, 'Tu lui as pris son verre en vrai ? Choisis lequel.'), h('div', { class: 'searchbox' }, icon('search'), q), out);
+  s.classList.add('tall');
+  draw();
 }
 function stealSheet(d) {
   const c = code, mineAll = mine().filter(p => p.id !== d.m), sipVol = Math.min(4, d.vol), cut = x => Math.round(x * 100) / 100;
@@ -983,7 +1025,7 @@ function drink(d, ago = 0) {
   const id = store.addDrink(c, active, { name: d.name, vol: d.vol, abv: d.abv },
     ago ? { id: newId(), at: Date.now() - ago * sipTime(d) * 3600e3 } : undefined);
   navigator.vibrate?.(50);
-  toast(`${name} : +${fmt(ep(d.vol, d.abv))}\u00a0EP`, { label: 'Annuler', run: () => store.deleteDrink(c, id) });
+  toast(d.abv === 0 ? `${name} : ${plainName(d)} ${isWater(d) ? '💧' : '🥤'}` : `${name} : +${fmt(ep(d.vol, d.abv))}\u00a0EP`, { label: 'Annuler', run: () => store.deleteDrink(c, id) });
   return true;
 }
 
@@ -1014,6 +1056,25 @@ function tally(title, kinds, ico, rows, ...notes) {
   d.addEventListener('close', () => { peeLog = null; });
   draw();
 }
+const WATER = [['Verre', 25], ['Grand verre', 33], ['Pinte ou gourde', 50], ['Grande bouteille', 150]];
+function waterSheet() {
+  const d = sheet('💧 Un verre d’eau', vols(WATER, 0, (f, v) => { if (drink({ name: `Eau (${f})`, vol: v, abv: 0 })) d.close(); }),
+    h('p', { class: 'muted' }, 'Boire de l’eau aide à se sentir mieux, mais ne fait pas baisser l’alcoolémie.'));
+}
+const SOFTS = [['🥤', 'Coca'], ['🥤', 'Coca zéro'], ['🍋', 'Limonade'], ['🍊', 'Orangina'], ['🍑', 'Thé glacé'], ['🧃', 'Jus de fruits'], ['🍓', 'Sirop à l’eau'], ['🫧', 'Eau gazeuse'], ['🌿', 'Tonic'], ['⚡', 'Boisson énergisante'], ['🍹', 'Mocktail'], ['☕', 'Café']];
+const CUPS = [['Verre', 25], ['Canette', 33], ['Pinte', 50]];
+function softSheet() {
+  let cup = 0;
+  const name = h('input', { id: 'soft-name', maxlength: 40, autocomplete: 'off', placeholder: 'ex : jus de cranberry' }), seg = h('div', { class: 'seg' });
+  const draw = () => fill(seg, CUPS.map(([t, v], i) => h('button', { type: 'button', 'aria-pressed': String(cup === i), onclick: () => { cup = i; draw(); } }, `${t} ${v}\u00a0cl`)));
+  const go = n => { if (drink({ name: `${n} (${CUPS[cup][0]})`, vol: CUPS[cup][1], abv: 0 })) d.close(); };
+  draw();
+  const d = sheet('🥤 Un soft', seg,
+    h('div', { class: 'grid' }, SOFTS.map(([i, n]) => h('button', { class: 'level', onclick: () => go(n) }, h('span', { 'aria-hidden': 'true' }, i), n))),
+    h('form', { onsubmit: e => { e.preventDefault(); const n = clean(name.value, 40); n ? go(n) : name.focus(); } },
+      h('label', { for: 'soft-name' }, 'Autre chose'), name, h('button', { class: 'btn' }, 'Ajouter')));
+}
+
 function foodSheet() {
   let size = 2;
   const name = h('input', { id: 'food', maxlength: 40, autocomplete: 'off', placeholder: 'ex : tacos trois viandes' });
@@ -1035,7 +1096,7 @@ function foodSheet() {
 const vols = (list, abv, run) => h('ul', { class: 'list' }, list.map(([f, vol]) => h('li', {},
   h('button', { type: 'button', class: 'item', onclick: () => run(f, vol) },
     h('span', { class: 'grow' }, h('b', {}, f)),
-    h('span', { class: 'val vol' }, h('b', {}, fmt(vol), '\u00a0cl'), h('small', {}, fmt(ep(vol, abv)) + '\u00a0EP'))))));
+    h('span', { class: 'val vol' }, h('b', {}, fmt(vol), '\u00a0cl'), abv !== 0 && h('small', {}, fmt(ep(vol, abv)) + '\u00a0EP'))))));
 
 const drinkGrid = () => h('div', { class: 'grid' }, DRINKS.map(k =>
   h('button', { class: 'tile', onclick: () => pickDrink({ ...k, vols: k.formats }) },
@@ -1077,7 +1138,7 @@ function drinkPane() {
   draw();
   // Sous les boissons, juste avant le journal.
   const quickActs = h('div', { class: 'grid acts' },
-    [['pee', PEE, 'Pipi', pee, true], ['puke', PUKE, 'Vomi', puke, true], ['ate', '🍽️', 'Mangé', foodSheet], ['home', '🏠', 'Rentré', homeSheet, true]].map(([id, e, label, run, n]) =>
+    [['water', '💧', 'Eau', waterSheet, true], ['soft', '🥤', 'Soft', softSheet, true], ['pee', PEE, 'Pipi', pee, true], ['puke', PUKE, 'Vomi', puke, true], ['ate', '🍽️', 'Mangé', foodSheet], ['home', '🏠', 'Rentré', homeSheet, true]].map(([id, e, label, run, n]) =>
       h('button', { class: 'item eat', id, onclick: run }, h('span', { class: 'emo', 'aria-hidden': 'true' }, e), h('b', {}, label), n && h('span', { class: 'n', id: id + '-n' }, '0'))));
   return [h('div', { class: 'searchbox' }, icon('search'), q), cats, seg, out, quick, mix, quickActs];
 }
@@ -1203,19 +1264,44 @@ function recipes() {
 
 // ---------- photos et messages ----------
 
-const urls = new Map();
-const eye = new IntersectionObserver(es => es.forEach(e => {
-  if (!e.isIntersecting) return;
-  eye.unobserve(e.target);
-  const { c, id } = e.target.dataset;
-  store.photo(c, id).then(u => { if (u) { urls.set(id, u); document.querySelectorAll(`img[data-id="${id}"]`).forEach(i => { i.src = u; }); } else e.target.alt = 'Photo supprimée'; }, () => { e.target.alt = 'Photo indisponible'; });
-}), { rootMargin: '300px' });
+const urls = new Map(), tries = new Map();
+const eye = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { eye.unobserve(e.target); loadPhoto(e.target); } }), { rootMargin: '300px' });
+// Une photo qui n'arrive pas est redemandée : réseau absent, base pas encore prête, ou image oubliée par le téléphone.
+function loadPhoto(img) {
+  const { c, id } = img.dataset, n = tries.get(id) || 0;
+  const again = alt => {
+    img.alt = alt;
+    if (n >= 6) return;
+    tries.set(id, n + 1);
+    setTimeout(() => { if (img.isConnected && !urls.has(id)) loadPhoto(img); }, Math.min(1000 * 2 ** n, 20000));
+  };
+  store.photo(c, id).then(u => {
+    if (!u) return again('Photo introuvable');
+    urls.set(id, u);
+    document.querySelectorAll(`img[data-id="${id}"]`).forEach(i => { i.src = u; });
+    img.src = u;
+  }, () => again('Photo en attente du réseau'));
+}
+function lostPhoto(img) {
+  const { id } = img.dataset;
+  if (!img.src || (tries.get(id) || 0) >= 6) return;
+  if (urls.get(id) === img.src) urls.delete(id);
+  tries.set(id, (tries.get(id) || 0) + 1);
+  img.removeAttribute('src');
+  loadPhoto(img);
+}
+// Au retour dans l'appli ou du réseau : on répare tout ce qui manque à l'écran.
+function photosAgain() {
+  tries.clear();
+  for (const img of document.querySelectorAll('.shot img[data-id]')) if (!img.src || (img.complete && !img.naturalWidth)) { if (img.src) urls.delete(img.dataset.id); img.removeAttribute('src'); eye.unobserve(img); eye.observe(img); }
+}
+addEventListener('online', () => photosAgain());
 
 function photo(m) {
-  const img = h('img', { alt: 'Photo de ' + nameOf(m.by), src: urls.get(m.id) });
-  if (!urls.has(m.id)) { img.dataset.c = code; img.dataset.id = m.id; eye.observe(img); }
+  const img = h('img', { alt: 'Photo de ' + nameOf(m.by), src: urls.get(m.id), 'data-c': code, 'data-id': m.id, onerror: () => lostPhoto(img) });
+  if (!urls.has(m.id)) eye.observe(img);
   return h('button', { class: 'shot', onclick: () => {
-    if (!urls.has(m.id)) return;
+    if (!urls.has(m.id)) { tries.delete(m.id); return loadPhoto(img); }
     const d = sheet(nameOf(m.by) + ', ' + when(m.at), h('img', { class: 'full', src: urls.get(m.id), alt: 'Photo de ' + nameOf(m.by) }),
       m.text && h('p', {}, m.text),
       canDelete(m) && h('button', { class: 'btn ghost', onclick: () => { d.close(); dropMessage(m); } }, 'Supprimer la photo'));
@@ -1231,7 +1317,12 @@ const bubble = kind => m => keep(kind, m.id, [nameOf(m.by), who(m.by).pic?.lengt
 
 function composer({ id, hint, cls = '', send }) {
   let pic = null;
-  const input = h('input', { id: id + '-text', maxlength: 1000, autocomplete: 'off', enterkeyhint: 'send', placeholder: hint, 'aria-label': hint });
+  // Le texte en cours survit à un rechargement de la page.
+  const DRAFT = `ep2_draft_${code}_${id}`;
+  const draft = t => { try { t ? sessionStorage.setItem(DRAFT, t) : sessionStorage.removeItem(DRAFT); } catch {} };
+  let kept = '';
+  try { kept = sessionStorage.getItem(DRAFT) || ''; } catch {}
+  const input = h('input', { id: id + '-text', value: kept, oninput: () => draft(input.value), maxlength: 1000, autocomplete: 'off', enterkeyhint: 'send', placeholder: hint, 'aria-label': hint });
   const thumb = h('div', { class: 'thumb' });
   const draw = () => fill(thumb, pic && [h('img', { src: pic, alt: 'Photo à envoyer' }), h('button', { type: 'button', class: 'link', onclick: () => { pic = null; draw(); } }, 'Retirer')]);
   const form = h('form', { class: 'composer ' + cls, onsubmit: async e => {
@@ -1244,7 +1335,7 @@ function composer({ id, hint, cls = '', send }) {
     input.value = '';
     pic = null;
     draw();
-    try { await send(msg); } catch (err) { onError(err); input.value = text; }
+    try { await send(msg); draft(''); } catch (err) { input.value = text; pic = msg.photo; draw(); onError(err); }
   } }, thumb, h('div', { class: 'row' },
     h('button', { type: 'button', class: 'ic', 'aria-label': 'Ajouter une photo', onclick: () => pickPhoto(async f => {
       try { pic = await shrink(f, 1280, 330000); draw(); } catch { toast('Cette image ne s’ouvre pas. Essaie une autre photo.'); }
@@ -1459,7 +1550,8 @@ const RANKS = [
   { id: 'ep', icon: '🏆', name: 'EP', of: p => p.ep, show: n => fmt1(n) + '\u00a0EP' },
   { id: 'pee', icon: '🚽', name: 'Pipis', of: p => p.pees, show: count('pipi', 'pipis') },
   { id: 'bac', icon: '📈', name: 'Alcoolémie', of: p => p.bac, show: n => g2(n) + '\u00a0g/L' },
-  { id: 'glass', icon: '🍺', name: 'Verres', of: p => p.drinks.length, show: count('verre', 'verres') },
+  { id: 'glass', icon: '🍺', name: 'Verres', of: p => p.glasses, show: count('verre', 'verres') },
+  { id: 'water', icon: '💧', name: 'Hydratation', of: p => p.drinks.filter(d => d.abv === 0).length, show: count('verre sans alcool', 'verres sans alcool') },
   { id: 'litre', icon: '🌊', name: 'Litres bus', of: p => p.vol, show: cl },
   { id: 'mix', icon: '🎨', name: 'Variété', of: p => new Set(p.drinks.map(d => d.name.replace(/ \([^)]*\)$/, ''))).size, show: count('boisson', 'boissons') },
   { id: 'strong', icon: '🌶️', name: 'Le plus corsé', of: p => Math.max(0, ...p.drinks.map(d => d.abv)), show: n => fmt(n) + '\u00a0%' },
@@ -1475,7 +1567,7 @@ let rankBy = 'ep';
 const stats = () => ranking(data.members, data.drinks).map(m => {
   const foods = data.foods.filter(f => f.m === m.id);
   // Soirée fermée : le taux du moment n'a plus de sens, on garde le plus haut.
-  return { ...m, foods: foods.length, pees: peesOf(m.id), wins: data.duels.filter(d => d.st.done && d.st.win.includes(m.id)).length, vol: m.drinks.reduce((s, d) => s + d.vol, 0), msgs: data.messages.filter(x => x.by === m.id), bac: (closed() ? bacPeak : bacNow)(m, m.drinks, foods) };
+  return { ...m, glasses: m.drinks.filter(boozy).length, foods: foods.length, pees: peesOf(m.id), wins: data.duels.filter(d => d.st.done && d.st.win.includes(m.id)).length, vol: m.drinks.reduce((s, d) => s + d.vol, 0), msgs: data.messages.filter(x => x.by === m.id), bac: (closed() ? bacPeak : bacNow)(m, m.drinks, foods) };
 });
 const ranked = (people, r) => people.map(p => ({ p, n: r.of(p) })).sort((a, b) => (r.low ? a.n - b.n : b.n - a.n) || a.p.name.localeCompare(b.p.name, 'fr'));
 
@@ -1534,7 +1626,7 @@ function memberSheet(id) {
     h('div', { class: 'stats' },
       h('p', {}, h('b', {}, fmt1(totalOf(id))), h('small', {}, 'EP')),
       h('p', {}, h('b', {}, g2((closed() ? bacPeak : bacNow)(m, rows, data.foods.filter(f => f.m === id)))), h('small', {}, closed() ? 'g/L au pic, estimé' : 'g/L estimés')),
-      h('p', {}, h('b', {}, rows.length), h('small', {}, rows.length > 1 ? 'verres' : 'verre')),
+      h('p', {}, h('b', {}, rows.filter(boozy).length), h('small', {}, rows.filter(boozy).length > 1 ? 'verres' : 'verre')),
       h('p', {}, h('b', {}, peesOf(id)), h('small', {}, peesOf(id) > 1 ? 'pipis' : 'pipi'))),
     h('p', { class: 'center' }, t.emoji + ' ' + t.title),
     own && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet({ m }); } }, 'Modifier le profil'),

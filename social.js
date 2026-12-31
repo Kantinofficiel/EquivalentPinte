@@ -14,7 +14,7 @@ export function details(me, drinks, pees, wins, totals) {
   const own = drinks.filter(d => d.m === me), f = {}, mineEp = totals.get(me) || 0;
   for (const d of own) { const k = d.name.replace(/ \([^)]*\)$/, '').slice(0, 40); f[k] = (f[k] || 0) + 1; }
   return {
-    g: own.length, v: Math.round(own.reduce((s, d) => s + d.vol, 0)), p: pees.filter(p => p.m === me).length, w: wins,
+    g: own.filter(d => d.abv > 0).length, v: Math.round(own.reduce((s, d) => s + d.vol, 0)), p: pees.filter(p => p.m === me).length, w: wins,
     r: 1 + [...totals.values()].filter(x => x > mineEp + 0.05).length, f,
   };
 }

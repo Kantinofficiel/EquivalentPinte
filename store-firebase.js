@@ -37,7 +37,8 @@ export async function open(config, onError, testUid) {
   const all = (code, kind) => collection(db, 'lobbies', code, kind);
   const now = () => Timestamp.now();
   // Hors connexion, ces promesses attendent le retour du réseau : on ne les attend jamais.
-  const bg = p => { p.catch(onError); };
+  // iPhone : au retour d'arrière-plan, le stockage du navigateur peut refuser un envoi. On le refait, il garde son identifiant.
+  const bg = (run, n = 1) => { Promise.resolve().then(run).catch(e => (n < 5 && /unavailable|persist|aborted/i.test(`${e?.code} ${e?.message}`) ? setTimeout(() => bg(run, n + 1), n * 1500) : onError(e))); };
   const inBatches = async refs => {
     for (let i = 0; i < refs.length; i += 400) {
       const b = writeBatch(db);
@@ -61,10 +62,10 @@ export async function open(config, onError, testUid) {
       await setDoc(sub(code, 'members', uid), { name: pseudo, by: uid, at: now() });
       // À part : si les règles publiées sont anciennes, la soirée existe quand même.
       const extra = Object.fromEntries(Object.entries(more).filter(([, v]) => v != null));
-      if (Object.keys(extra).length) bg(updateDoc(L(code), pack(extra)));
+      if (Object.keys(extra).length) bg(() => updateDoc(L(code), pack(extra)));
       return code;
     },
-    updateLobby(code, info) { bg(updateDoc(L(code), pack(info))); },
+    updateLobby(code, info) { bg(() => updateDoc(L(code), pack(info))); },
     // Fermer (heure de fin) ou rouvrir (null). La promesse signale un refus de la base.
     setEnd(code, end) { return updateDoc(L(code), pack({ end })); },
     // Pour l'accueil : où en est une soirée, sans l'ouvrir.
@@ -91,19 +92,36 @@ export async function open(config, onError, testUid) {
         current = unite(raw, uid);
         cb({ ...s, ...current, loaded: !!s.messages });
       };
+      // Une écoute coupée par une erreur passagère reprend seule. Seul un refus veut dire « règles trop anciennes ».
+      const listen = (ref, next, denied) => {
+        let stop, timer, wait = 2000, over = false;
+        const go = () => {
+          try {
+            stop = onSnapshot(ref, q => { wait = 2000; next(q); }, e => {
+              if (over) return;
+              if (e.code === 'permission-denied' && denied) return denied();
+              onError(e, true);
+              timer = setTimeout(go, wait);
+              wait = Math.min(wait * 2, 60000);
+            });
+          } catch (e) { onError(e); }
+        };
+        go();
+        return () => { over = true; clearTimeout(timer); stop?.(); };
+      };
+      const old = () => { s.oldRules = true; emit(); };
       const stops = [
-        onSnapshot(L(code), d => {
+        listen(L(code), d => {
           if (d.exists()) {
             const x = d.data();
             s.lobby = { ...x, at: ms(x.at), start: x.start ? ms(x.start) : undefined, end: x.end ? ms(x.end) : undefined, logo: x.logo ? toUrl(x.logo) : undefined };
             emit();
           } else if (!d.metadata.fromCache) cb({ gone: true });
-        }, onError),
-        onSnapshot(all(code, 'members'), q => { s.members = rows(q).map(m => m.pic ? { ...m, pic: toUrl(m.pic) } : m); emit(); }, onError),
-        onSnapshot(all(code, 'drinks'), q => { s.drinks = rows(q); emit(); }, onError),
-        onSnapshot(all(code, 'foods'), q => { s.foods = rows(q); emit(); }, () => { s.oldRules = true; emit(); }),
-        onSnapshot(query(all(code, 'messages'), orderBy('at', 'desc'), limit(800)), q => { s.messages = rows(q); emit(); },
-          () => { s.oldRules = true; emit(); }),
+        }),
+        listen(all(code, 'members'), q => { s.members = rows(q).map(m => m.pic ? { ...m, pic: toUrl(m.pic) } : m); emit(); }),
+        listen(all(code, 'drinks'), q => { s.drinks = rows(q); emit(); }),
+        listen(all(code, 'foods'), q => { s.foods = rows(q); emit(); }, old),
+        listen(query(all(code, 'messages'), orderBy('at', 'desc'), limit(1500)), q => { s.messages = rows(q); emit(); }, old),
       ];
       return () => stops.forEach(f => f());
     },
@@ -119,18 +137,18 @@ export async function open(config, onError, testUid) {
       if ((await getDocFromServer(ref)).exists()) await updateDoc(ref, { of: to });
       else await setDoc(ref, { name, by: uid, at: now(), of: to });
     },
-    unlink(code, id) { bg(updateDoc(sub(code, 'members', id), { of: deleteField() })); },
+    unlink(code, id) { bg(() => updateDoc(sub(code, 'members', id), { of: deleteField() })); },
     addGuest(code, name) {
       const ref = doc(all(code, 'members'));
-      bg(setDoc(ref, { name, by: uid, at: now() }));
+      bg(() => setDoc(ref, { name, by: uid, at: now() }));
       return ref.id;
     },
-    setMember(code, id, change) { bg(updateDoc(sub(code, 'members', id), pack(change))); },
+    setMember(code, id, change) { bg(() => updateDoc(sub(code, 'members', id), pack(change))); },
     // Vers une soirée qui n'est pas à l'écran : si j'en ai été retiré, tant pis.
     pushMember(code, id, change) { updateDoc(sub(code, 'members', id), pack(change)).catch(e => console.warn(e)); },
     removeMember(code, id) {
       const out = [id, ...(current.members.find(m => m.id === id)?.links || [])], has = x => out.includes(x);
-      bg(inBatches([
+      bg(() => inBatches([
         ...raw.drinks.filter(d => has(d.m)).map(d => sub(code, 'drinks', d.id)),
         ...raw.foods.filter(f => has(f.m)).map(f => sub(code, 'foods', f.id)),
         ...raw.messages.filter(m => has(m.by)).flatMap(m => messageRefs(code, m)),
@@ -139,36 +157,43 @@ export async function open(config, onError, testUid) {
     // back : { id, at } pour remettre un verre supprimé à sa place.
     addDrink(code, m, d, back) {
       const ref = back ? sub(code, 'drinks', back.id) : doc(all(code, 'drinks'));
-      bg(setDoc(ref, { m: own(m), by: uid, name: d.name, vol: d.vol, abv: d.abv, at: back ? Timestamp.fromMillis(back.at) : now() }));
+      bg(() => setDoc(ref, { m: own(m), by: uid, name: d.name, vol: d.vol, abv: d.abv, at: back ? Timestamp.fromMillis(back.at) : now() }));
       return ref.id;
     },
     // Les règles ne laissent corriger que l'heure d'un verre : pour le reste, on le réécrit sous un nouvel identifiant.
     replaceDrink(code, old, m, d, { id, at }) {
-      const b = writeBatch(db);
-      b.delete(sub(code, 'drinks', old));
-      b.set(sub(code, 'drinks', id), { m: own(m), by: uid, name: d.name, vol: d.vol, abv: d.abv, at: Timestamp.fromMillis(at) });
-      bg(b.commit());
+      const who = own(m);
+      bg(() => {
+        const b = writeBatch(db);
+        b.delete(sub(code, 'drinks', old));
+        b.set(sub(code, 'drinks', id), { m: who, by: uid, name: d.name, vol: d.vol, abv: d.abv, at: Timestamp.fromMillis(at) });
+        return b.commit();
+      });
     },
-    setDrink(code, id, { at }) { bg(updateDoc(sub(code, 'drinks', id), { at: Timestamp.fromMillis(at) })); },
-    deleteDrink(code, id) { bg(deleteDoc(sub(code, 'drinks', id))); },
+    setDrink(code, id, { at }) { bg(() => updateDoc(sub(code, 'drinks', id), { at: Timestamp.fromMillis(at) })); },
+    deleteDrink(code, id) { bg(() => deleteDoc(sub(code, 'drinks', id))); },
     addFood(code, m, f, back) {
       const ref = back ? sub(code, 'foods', back.id) : doc(all(code, 'foods'));
-      bg(setDoc(ref, { m: own(m), by: uid, name: f.name, size: f.size, icon: f.icon, at: back ? Timestamp.fromMillis(back.at) : now() }));
+      bg(() => setDoc(ref, { m: own(m), by: uid, name: f.name, size: f.size, icon: f.icon, at: back ? Timestamp.fromMillis(back.at) : now() }));
       return ref.id;
     },
-    setFood(code, id, { at }) { bg(updateDoc(sub(code, 'foods', id), { at: Timestamp.fromMillis(at) })); },
-    deleteFood(code, id) { bg(deleteDoc(sub(code, 'foods', id))); },
+    setFood(code, id, { at }) { bg(() => updateDoc(sub(code, 'foods', id), { at: Timestamp.fromMillis(at) })); },
+    deleteFood(code, id) { bg(() => deleteDoc(sub(code, 'foods', id))); },
     // drop : message à remplacer, dans le même envoi.
     async addMessage(code, { text, on, photo, drop }) {
       const ref = doc(all(code, 'messages')), at = now();
-      const b = writeBatch(db);
-      b.set(ref, { by: uid, text, photo: !!photo, at, ...(on ? { on } : {}) });
-      if (photo) b.set(sub(code, 'photos', ref.id), { by: uid, data: toBytes(photo), at });
-      if (drop) b.delete(sub(code, 'messages', drop));
-      bg(b.commit());
+      bg(() => {
+        const b = writeBatch(db);
+        b.set(ref, { by: uid, text, photo: !!photo, at, ...(on ? { on } : {}) });
+        if (photo) b.set(sub(code, 'photos', ref.id), { by: uid, data: toBytes(photo), at });
+        if (drop) b.delete(sub(code, 'messages', drop));
+        return b.commit();
+      });
       return ref.id;
     },
-    deleteMessage(code, id, photo) { bg(inBatches(messageRefs(code, { id, photo }))); },
+    deleteMessage(code, id, photo) { bg(() => inBatches(messageRefs(code, { id, photo }))); },
+    // La base répond-elle encore ? Sert au retour d'arrière-plan.
+    ping: code => Promise.race([getDocFromServer(L(code)), new Promise((ok, ko) => setTimeout(() => ko(new Error('slow')), 10000))]),
     async photo(code, id) {
       const d = await getDoc(sub(code, 'photos', id));
       return d.exists() ? URL.createObjectURL(new Blob([d.data().data.toUint8Array()], { type: 'image/jpeg' })) : null;
