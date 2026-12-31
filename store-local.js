@@ -69,6 +69,7 @@ export async function open() {
       return id;
     },
     setMember(code, id, change) { edit(code, l => { l.members[id] = tidy({ ...l.members[id], ...change }); }); },
+    pushMember(code, id, change) { if (read()[code]?.members[id]) this.setMember(code, id, change); },
     removeMember(code, id) {
       edit(code, l => {
         const v = view(l), out = new Set([id, ...(v.members.find(m => m.id === id)?.links || [])]);
@@ -108,5 +109,31 @@ export async function open() {
     deleteMessage(code, id) { edit(code, l => { delete l.messages[id]; delete l.photos?.[id]; }); },
     async photo(code, id) { return read()[code]?.photos?.[id] || null; },
     async deleteLobby(code) { const db = structuredClone(read()); delete db[code]; write(db); },
+    social: socialOf(uid),
+  };
+}
+
+// Mêmes droits que firestore.rules : la carte pour tous, les chiffres entre amis.
+const SOCIAL = 'ep2_social';
+function socialOf(uid) {
+  const read = () => { try { return JSON.parse(localStorage.getItem(SOCIAL)) || {}; } catch { return {}; } };
+  const subs = new Set();
+  const edit = fn => { const d = read(); fn(d); localStorage.setItem(SOCIAL, JSON.stringify(d)); subs.forEach(f => f()); };
+  addEventListener('storage', e => { if (e.key === SOCIAL) subs.forEach(f => f()); });
+  const no = () => { throw new Error('permission-denied'); };
+  return {
+    watch(cb) {
+      const f = () => cb(list(read()[uid]?.asks).sort((a, b) => b.at - a.at));
+      subs.add(f);
+      f();
+      return () => subs.delete(f);
+    },
+    async card(u) { const x = read()[u]; return x ? { name: x.name, pic: x.pic } : null; },
+    async stats(u) { const d = read(); if (u !== uid && !(d[u]?.asks[uid] && d[uid]?.asks[u])) no(); return d[u]?.json ?? null; },
+    async save({ name, pic }, json) { edit(d => { d[uid] = { asks: {}, ...d[uid], name, pic, json }; }); },
+    async ask(u, name) { edit(d => { if (!d[u] || !d[uid] || u === uid) no(); d[u].asks[uid] = { name, at: Date.now() }; }); },
+    async asked(u) { return !!read()[u]?.asks[uid]; },
+    async drop(u) { edit(d => { delete d[u]?.asks[uid]; delete d[uid]?.asks[u]; }); },
+    async wipe() { edit(d => { delete d[uid]; for (const x of Object.values(d)) delete x.asks[uid]; }); },
   };
 }

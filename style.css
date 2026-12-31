@@ -598,3 +598,20 @@ body{overflow-wrap:break-word}
 @media(max-width:375px){.tabs button{font-size:11px;letter-spacing:-.01em}}
 @media(max-width:350px){.tabs button{font-size:10.5px;letter-spacing:-.02em}}
 #pane-map>div:empty{display:none}
+
+/* Profil et amis, en dehors des soirées */
+#social,.me-box,.me-stats{display:grid;gap:14px}
+#social .keys b{font-size:21px}
+#social .keys,.me-stats .keys{gap:4px}
+#social .keys{margin-top:4px}
+.me-box .seg button{flex:1 1 auto;padding:0 6px}
+.me-box section{display:grid;gap:10px}
+.me-box h3,.sheet h3{font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.me-stats .card{background:var(--bg)}
+.facts{display:grid}
+.facts li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.facts li:first-child{border-top:0}
+.facts b{font-weight:600;text-align:right;overflow-wrap:anywhere}
+.n-badge{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--amb2);color:var(--on);font-size:14px;font-weight:700}
+.ask{display:grid;gap:8px}
+.me-box>.link{justify-self:center;min-height:44px}

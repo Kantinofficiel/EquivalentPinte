@@ -126,6 +126,8 @@ export async function open(config, onError, testUid) {
       return ref.id;
     },
     setMember(code, id, change) { bg(updateDoc(sub(code, 'members', id), pack(change))); },
+    // Vers une soirée qui n'est pas à l'écran : si j'en ai été retiré, tant pis.
+    pushMember(code, id, change) { updateDoc(sub(code, 'members', id), pack(change)).catch(e => console.warn(e)); },
     removeMember(code, id) {
       const out = [id, ...(current.members.find(m => m.id === id)?.links || [])], has = x => out.includes(x);
       bg(inBatches([
@@ -181,6 +183,33 @@ export async function open(config, onError, testUid) {
         ...raw.members.map(m => sub(code, 'members', m.id)),
       ]);
       await deleteDoc(L(code));
+    },
+    // Profils et amis, en dehors des soirées. Tout échoue proprement si les règles publiées sont anciennes.
+    social: socialOf(db, uid),
+  };
+}
+
+function socialOf(db, uid) {
+  const U = u => doc(db, 'users', u), S = u => doc(db, 'users', u, 'stats', 'all'), A = (to, by) => doc(db, 'users', to, 'asks', by);
+  // Hors réseau, une écriture attend sans fin : ici on préfère le dire.
+  const soon = p => Promise.race([p, new Promise((ok, ko) => setTimeout(() => ko(new Error('unavailable')), 12000))]);
+  return {
+    watch: (cb, fail) => onSnapshot(query(collection(db, 'users', uid, 'asks'), orderBy('at', 'desc'), limit(100)), q => cb(rows(q)), fail),
+    async card(u) { const d = await getDocFromServer(U(u)); return d.exists() ? { name: d.data().name, pic: d.data().pic ? toUrl(d.data().pic) : undefined } : null; },
+    async stats(u) { const d = await getDocFromServer(S(u)); return d.exists() ? d.data().json : null; },
+    save({ name, pic }, json) {
+      const b = writeBatch(db), at = Timestamp.now();
+      b.set(U(uid), { name, at, ...(pic ? { pic: toBytes(pic) } : {}) });
+      b.set(S(uid), { json, at });
+      return soon(b.commit());
+    },
+    ask: (u, name) => soon(setDoc(A(u, uid), { name, at: Timestamp.now() })),
+    async asked(u) { return (await getDocFromServer(A(u, uid))).exists(); },
+    drop(u) { const b = writeBatch(db); b.delete(A(u, uid)); b.delete(A(uid, u)); return soon(b.commit()); },
+    async wipe(sent) {
+      const got = await soon(getDocs(collection(db, 'users', uid, 'asks')));
+      const all = [...sent.map(u => A(u, uid)), ...got.docs.map(d => d.ref), S(uid), U(uid)];
+      for (let i = 0; i < all.length; i += 400) { const b = writeBatch(db); all.slice(i, i + 400).forEach(r => b.delete(r)); await soon(b.commit()); }
     },
   };
 }

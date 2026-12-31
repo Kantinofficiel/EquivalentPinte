@@ -9,6 +9,7 @@ import { curves, bacNow, bacPeak, g2 } from './chart.js';
 import { gamesPane } from './games.js';
 import { duelUI, readDuels, verdict } from './duels.js';
 import { mapUI, readGeo, stopsOf, stopRows, walked, km } from './map.js';
+import { socialUI, details } from './social.js';
 import qrcode from './vendor-qrcode.js';
 
 const PREFS = 'ep2_prefs';
@@ -208,6 +209,8 @@ function home(prefill = '') {
     h('button', { class: 'btn' + (prefill ? '' : ' ghost') }, 'Rejoindre'));
 
   document.title = 'EP Tracker';
+  const socialBox = h('div', { id: 'social' });
+  drawSocial(socialBox);
   const dueBox = h('div', { id: 'due' }), nowBox = h('div', {}), pastBox = h('div', {});
   const lists = () => {
     const byDate = [...prefs.lobbies].sort((a, b) => startOf(b) - startOf(a));
@@ -224,6 +227,7 @@ function home(prefill = '') {
   };
   lists();
   checkStates(() => { if (!code && dueBox.isConnected) lists(); });
+  social.sync();
 
   fill($('app'),
     h('header', { class: 'hero' },
@@ -236,10 +240,22 @@ function home(prefill = '') {
       h('section', { class: 'card' }, h('div', { class: 'cover-row' },
         h('button', { class: 'avatar-b', 'aria-label': 'Mon profil', onclick: () => profileSheet() }, avatar({ name: prefs.pseudo || '?', pic: prefs.me?.pic }, 'big')),
         h('div', { class: 'f grow' }, h('label', { for: 'pseudo' }, 'Ton pseudo'), pseudo)),
-        h('button', { class: 'btn ghost', onclick: () => profileSheet() }, prefs.me ? 'Modifier mon profil' : 'Compléter mon profil')),
+        h('button', { class: 'btn ghost', onclick: () => profileSheet() }, prefs.me ? 'Modifier mon profil' : 'Compléter mon profil'),
+        socialBox),
       prefill ? [join, create] : [create, join],
       pastBox),
     foot());
+}
+
+// Mes chiffres et mes amis, en dehors des soirées.
+const social = socialUI({
+  store: () => store, prefs, savePrefs, url: () => window.EP_PREVIEW || location.href.split('#')[0], qr: qrOf,
+  oldRules: 'Les amis demandent de publier la nouvelle version des règles Firebase. Tes stats et tes soirées marchent sans.',
+  changed: () => { const el = $('social'); if (el) drawSocial(el); },
+});
+function drawSocial(el) {
+  const n = social.waiting();
+  fill(el, social.summary(), h('button', { class: 'btn ghost', id: 'my-stats', onclick: () => social.open() }, 'Mes stats et amis', n > 0 && h('span', { class: 'n-badge', 'aria-label': n > 1 ? `, ${n} demandes d’amis` : ', 1 demande d’ami' }, n)));
 }
 
 const dueCard = (l, redraw) => h('section', { class: 'card due' },
@@ -320,6 +336,7 @@ function enter(c) {
     const first = !data, wasClosed = closed();
     data = { ...d, foods: d.foods.filter(f => f.icon !== PEE && f.icon !== PUKE), pees: d.foods.filter(f => f.icon === PEE), pukes: d.foods.filter(f => f.icon === PUKE), ...sortMessages(d.messages, d.members), ...withThefts(d.drinks, d.messages, d.members) };
     if (!mine().some(m => m.id === active)) active = (mine().find(m => m.id === selfId()) || mine()[0])?.id ?? null;
+    if (first) catchUp();
     if (first || !$('lobby')) shell();
     if (!first && wasClosed !== closed() && tab === 'drink') scrollTo(0, 0);
     remember();
@@ -413,8 +430,10 @@ function remember(sure) {
   const l = data.lobby;
   const x = {
     code, name: l.name, at: l.at, start: l.start, end: l.end, place: l.place, emoji: l.emoji, logo: l.logo,
-    own: isOwner(), n: data.members.length, total: sumEp(data.drinks), me: sumEp(data.drinks.filter(d => d.m === selfId())),
+    own: isOwner(), self: selfId(), n: data.members.length, total: sumEp(data.drinks), me: sumEp(data.drinks.filter(d => d.m === selfId())),
     top: standings().slice(0, 20),
+    d: details(selfId(), data.drinks, data.pees, data.duels.filter(d => d.st.done && d.st.win.includes(selfId())).length, new Map(data.members.map(m => [m.id, totalOf(m.id)]))),
+    mates: data.members.filter(m => m.by === m.id && m.id !== store.uid && m.id !== selfId()).slice(0, 30).map(m => [m.id, m.name]),
   };
   const old = prefs.lobbies.find(p => p.code === code);
   if (old && JSON.stringify(old) === JSON.stringify({ ...x })) return;
@@ -1340,7 +1359,10 @@ async function take(c, m) {
   await store.link(c, m.id, m.name);
   const known = ['sex', 'age', 'kg', 'lvl', 'pic'], filled = known.some(k => m[k] != null);
   // Le profil repris complète celui de ce téléphone, ou l'inverse s'il était vide.
-  if (filled) prefs.me = Object.fromEntries(known.map(k => [k, m[k] ?? prefs.me?.[k] ?? null]));
+  if (filled) {
+    prefs.me = Object.fromEntries(known.map(k => [k, m[k] ?? prefs.me?.[k] ?? null]));
+    prefs.sentMe = { ...prefs.sentMe, [c]: prefs.meAt || 1 };
+  }
   prefs.pseudo = m.name;
   savePrefs();
   if (code !== c) enter(c);
@@ -1361,6 +1383,27 @@ function welcome(c, then) {
     try { store.setMember(c, selfId(), prefs.me); } catch (e) { onError(e); }
     then?.();
   } else profileSheet({ first: true, then });
+}
+
+// Un profil modifié part dans toutes mes soirées encore ouvertes, pas seulement celle à l'écran.
+function spread(change, here) {
+  prefs.sentMe = here ? { [here]: prefs.meAt } : {};
+  for (const l of prefs.lobbies.filter(l => !l.end && !l.gone && l.code !== here).slice(0, 8)) {
+    store.pushMember(l.code, l.self || store.uid, change);
+    prefs.sentMe[l.code] = prefs.meAt;
+  }
+  savePrefs();
+}
+// En ouvrant une soirée : rattrape un changement de profil qui n'y est jamais arrivé.
+function catchUp() {
+  const at = prefs.meAt || 1, m = data.members.find(x => x.id === selfId());
+  if (!prefs.me || !m || closed() || prefs.sentMe?.[code] === at) return;
+  prefs.sentMe = { ...prefs.sentMe, [code]: at };
+  savePrefs();
+  // Profil repris d'un autre téléphone : sans date de modification ici, c'est l'autre qui a raison.
+  if (at === 1 && m.id !== store.uid) return;
+  const change = Object.fromEntries(Object.entries(prefs.me).filter(([k, v]) => (v ?? null) !== (m[k] ?? null) && (v != null || at > 1)));
+  if (Object.keys(change).length) store.pushMember(code, m.id, change);
 }
 
 // Sans m : mon profil. Avec m : une personne que j'ai ajoutée.
@@ -1391,11 +1434,12 @@ function profileSheet({ m, first, then } = {}) {
     if (a != null && !(Number.isInteger(a) && a <= 120)) { toast('Vérifie l’âge.'); return age.focus(); }
     if (w != null && !(w >= 35 && w <= 250)) { toast('Indique un poids entre 35 et 250\u00a0kg.'); return kg.focus(); }
     const x = { sex, age: a, kg: w, lvl, pic };
-    if (self) { prefs.me = x; prefs.pseudo = n; savePrefs(); }
+    if (self) { const renamed = n !== p.name; prefs.me = x; prefs.pseudo = n; prefs.meAt = Date.now(); savePrefs(); spread(renamed ? { name: n, ...x } : x, c); }
     try { if (c && (!self || !data || data.members.some(y => y.id === selfId()))) store.setMember(c, self ? selfId() : m.id, { name: n, ...x }); } catch (err) { onError(err); }
     d.close();
     if (!c) home();
-    else if (!first) toast('Profil enregistré.');
+    else social.sync();
+    if (!first) toast('Profil enregistré.');
   } },
     h('div', { class: 'cover-row' }, face, h('div', { class: 'f grow' }, h('label', { for: 'pr-name' }, 'Pseudo'), name)), drop,
     h('span', { class: 'lab' }, 'Sexe (pour le calcul de la courbe)'), seg,
@@ -1495,6 +1539,8 @@ function memberSheet(id) {
       h('p', {}, h('b', {}, peesOf(id)), h('small', {}, peesOf(id) > 1 ? 'pipis' : 'pipi'))),
     h('p', { class: 'center' }, t.emoji + ' ' + t.title),
     own && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet({ m }); } }, 'Modifier le profil'),
+    self ? h('button', { class: 'btn ghost', onclick: () => { d.close(); social.open(); } }, 'Mes stats et amis')
+      : m.by === m.id && h('button', { class: 'btn ghost', onclick: () => { d.close(); social.person(id, m); } }, 'Voir ses stats, demander en ami'),
     !own && h('button', { class: 'btn ghost', onclick: () => { d.close(); takeSheet(m); } }, 'C’est moi, reprendre ce profil'),
     m.links && h('p', { class: 'muted' }, `Profil suivi sur ${m.links.length + 1} téléphones.`),
     linked && h('button', { class: 'btn ghost', onclick: () => { d.close(); store.unlink(code, store.uid); toast(`Ce téléphone ne suit plus ${m.name}.`); } }, 'Détacher ce téléphone'),
@@ -1561,8 +1607,7 @@ function settingsSheet() {
     } }, 'Supprimer la soirée'));
 }
 
-function shareSheet(c) {
-  const url = invite();
+function qrOf(url) {
   const q = qrcode(0, 'M');
   q.addData(url);
   q.make();
@@ -1573,7 +1618,11 @@ function shareSheet(c) {
   qr.setAttribute('viewBox', `-3 -3 ${n + 6} ${n + 6}`);
   qr.setAttribute('class', 'qr');
   qr.firstChild.setAttribute('d', path);
-
+  return qr;
+}
+function shareSheet(c) {
+  const url = invite();
+  const qr = qrOf(url);
   const copy = () => navigator.clipboard.writeText(url).then(() => toast('Lien copié.'), () => toast('Copie impossible : dicte le code.'));
   sheet(closed() ? 'Revoir la soirée' : 'Inviter',
     !store.live && h('p', { class: 'note' }, 'Mode solo : les autres ne pourront rejoindre qu’une fois la base branchée.'),
@@ -1619,10 +1668,18 @@ async function start() {
   net();
   navigator.storage?.persist?.().catch(() => {});
   route();
+  social.start();
   addEventListener('hashchange', route);
 }
 
 function route() {
+  // Lien d'un ami : son profil s'ouvre par-dessus l'écran du moment.
+  const friend = /^#ami=([\w-]{1,128})$/.exec(location.hash)?.[1];
+  if (friend) {
+    setHash(code || '');
+    if (!code) home();
+    return social.person(friend);
+  }
   const c = readCode(location.hash.slice(1));
   if (!c || c === code) return code ? undefined : home();
   prefs.lobbies.some(l => l.code === c) ? enter(c) : home(c);

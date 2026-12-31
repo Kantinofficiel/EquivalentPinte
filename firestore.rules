@@ -157,5 +157,46 @@ service cloud.firestore {
           && (resource.data.by == request.auth.uid || isOwner(code));
       }
     }
+
+    // ---------- profils et amis, en dehors des soirées ----------
+    // Deux personnes sont amies quand chacune a écrit chez l'autre : users/A/asks/B et users/B/asks/A.
+    function userPath(u) { return /databases/$(database)/documents/users/$(u); }
+    function askPath(to, by) { return /databases/$(database)/documents/users/$(to)/asks/$(by); }
+    function friends(a, b) { return exists(askPath(a, b)) && exists(askPath(b, a)); }
+
+    match /users/{user} {
+      // La carte (pseudo et photo) s'ouvre avec son identifiant. La liste des profils n'est jamais lisible.
+      allow get: if signedIn();
+      allow list: if false;
+      allow create, update: if signedIn() && request.auth.uid == user
+        && request.resource.data.keys().hasOnly(['name', 'pic', 'at'])
+        && okName(request.resource.data.name, 20)
+        && okTime(request.resource.data.at)
+        && (!('pic' in request.resource.data) || (request.resource.data.pic is bytes && request.resource.data.pic.size() <= 40000));
+      allow delete: if signedIn() && request.auth.uid == user;
+
+      // Les chiffres : soi-même et ses amis, personne d'autre.
+      match /stats/{id} {
+        allow get: if signedIn() && (request.auth.uid == user || friends(user, request.auth.uid));
+        allow create, update: if signedIn() && request.auth.uid == user && id == 'all'
+          && request.resource.data.keys().hasOnly(['json', 'at'])
+          && okName(request.resource.data.json, 4000)
+          && okTime(request.resource.data.at);
+        allow delete: if signedIn() && request.auth.uid == user;
+      }
+
+      // Demandes reçues : « sender » demande « user » en ami, ou accepte sa demande.
+      match /asks/{sender} {
+        allow get: if signedIn() && (request.auth.uid == user || request.auth.uid == sender);
+        allow list: if signedIn() && request.auth.uid == user;
+        allow create, update: if signedIn() && request.auth.uid == sender && sender != user
+          && request.resource.data.keys().hasOnly(['name', 'at'])
+          && okName(request.resource.data.name, 20)
+          && okTime(request.resource.data.at)
+          && exists(userPath(user))
+          && exists(userPath(sender));
+        allow delete: if signedIn() && (request.auth.uid == user || request.auth.uid == sender);
+      }
+    }
   }
 }
