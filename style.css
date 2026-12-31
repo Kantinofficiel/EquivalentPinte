@@ -244,7 +244,7 @@ details.card{padding-block:6px}
 .chart .meal{font-size:17px}
 .item.eat{min-height:52px;padding-block:6px;background:var(--card2);border-color:#42526e}
 .item.eat:active{background:#33435f}
-.grid.acts{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.grid.acts{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
 .acts .eat{position:relative;display:grid;justify-items:center;align-content:center;gap:2px;padding:7px 0;min-height:66px;font-size:15px}
 .acts .emo{font-size:23px;line-height:1.2;width:auto}
 .acts .n{position:absolute;top:5px;right:7px;font-size:14px;font-weight:700;color:var(--amb);font-variant-numeric:tabular-nums}
@@ -527,22 +527,45 @@ body{overflow-wrap:break-word}
 .small-sea .sea>*{font-size:16px;border-radius:7px}
 
 /* Carte */
-.map{position:relative;height:46dvh;min-height:240px;border-radius:20px;overflow:hidden;background:#111827;isolation:isolate;font:inherit}
-.map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}
+#pane-map{display:grid;gap:14px}
+#pane-map[hidden]{display:none}
+.mapwrap{position:relative;isolation:isolate}
+.map{position:relative;height:clamp(270px,calc(100dvh - 350px),560px);border-radius:20px;overflow:hidden;background:#111827;font:inherit;isolation:isolate}
+.map.aiming{height:clamp(190px,34dvh,320px)}
+.map:not(.light) .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}
 .map.map .leaflet-control-attribution{background:#0b0f19cc;color:var(--mut);font-size:11px}
 .map.map .leaflet-control-attribution a{color:inherit}
 .map.aiming::after{content:"📍";position:absolute;left:50%;top:50%;font-size:36px;line-height:1;transform:translate(-50%,-92%);z-index:900;pointer-events:none}
+.mapctl{position:absolute;top:10px;right:10px;z-index:2;display:grid;gap:6px}
+.mapctl.left{right:auto;left:10px}
+.mapctl button{width:44px;height:44px;border-radius:14px;background:#141d2dee;border:1px solid var(--line);font-size:21px;line-height:1;display:grid;place-items:center}
+.mapwrap:has(.aiming) .mapctl button:is([aria-label^="Tout"],[aria-label^="Carte"]){display:none}
 .pin-stop span{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--amb2);color:#0b0f19;font-size:17px;font-weight:800;box-shadow:0 0 0 3px #0b0f19}
+.pin-stop.now span{box-shadow:0 0 0 3px #0b0f19,0 0 0 6px var(--amb)}
+.pin-meet span{font-size:36px;line-height:1;filter:drop-shadow(0 2px 3px #000)}
 .pin-me .avatar{width:40px;height:40px;box-shadow:0 0 0 3px #34d399}
+.pin-me.live .avatar{box-shadow:0 0 0 3px #f87171}
+.pin-me em{position:absolute;top:44px;left:50%;transform:translateX(-50%);max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal;font-size:12px;font-weight:700;color:#fff;background:#0b0f19d9;border-radius:8px;padding:1px 7px}
+.pin-self i{display:block;width:20px;height:20px;border-radius:50%;background:#3b82f6;border:3px solid #fff;box-shadow:0 0 0 6px #3b82f640}
 .map.map .leaflet-popup-content-wrapper,.map.map .leaflet-popup-tip{background:var(--card2);color:var(--ink)}
 .map.map .leaflet-popup-content{font:inherit;margin:12px 16px}
 .map.map .leaflet-popup-content p{margin:2px 0 6px}
 .map.map .leaflet-popup-content a{color:var(--amb);font-weight:700}
+.map.map .leaflet-popup-close-button{color:var(--mut);width:32px;height:32px;line-height:32px}
+.map.map .pop-act{display:flex;gap:18px;align-items:center;min-height:36px;margin:0}
 .stop-go{display:flex;align-items:center;gap:12px;text-align:left;padding:0;min-height:44px}
 .stop-go:disabled{opacity:1;cursor:default}
 .stop-go small{display:block}
 .since button{flex:auto;padding-inline:6px}
-.map.map .leaflet-popup-close-button{color:var(--mut);width:32px;height:32px;line-height:32px}
+.card.meet{display:flex;align-items:center;gap:10px;padding:10px 14px;border-color:var(--amb2)}
+.card.meet .emo{font-size:26px}
+.card.meet>a{flex:none;color:var(--amb);font-weight:700;padding:12px 4px}
+.share .link{margin-right:14px}
+.where .chip{text-align:left}
+.where small{display:block;font-size:13px;opacity:.8}
+.link.left{justify-self:start}
+#pane-map .people{margin-block:0}
+.near .chip{font-size:15px;padding-inline:14px}
 
 /* Filtre des courbes par personne */
 .names.names{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
@@ -569,3 +592,9 @@ body{overflow-wrap:break-word}
 .zones .key{margin-top:5px}
 @media(max-width:350px){.bars small{font-size:11px;letter-spacing:-.02em}}
 #steal{margin-top:12px}
+
+/* Sept onglets */
+@media(max-width:480px){.tabs{padding-inline:4px}.tabs button{font-size:12px;border-radius:12px}}
+@media(max-width:375px){.tabs button{font-size:11px;letter-spacing:-.01em}}
+@media(max-width:350px){.tabs button{font-size:10.5px;letter-spacing:-.02em}}
+#pane-map>div:empty{display:none}

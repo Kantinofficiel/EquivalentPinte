@@ -160,6 +160,7 @@ function lobbyFields(l = {}) {
 
 function home(prefill = '') {
   settle();
+  map.leave();
   stopWatch?.();
   stopWatch = null;
   code = data = null;
@@ -392,7 +393,9 @@ function homeSheet() {
   sheet('Bien rentré ?', box).addEventListener('close', () => { homeDraw = null; });
   homeDraw();
 }
-const map = mapUI({ ...shared, lobby: () => data.lobby, geo: () => data.geo, drinks: () => data.drinks, closed: () => closed(), inside: () => data.members.some(m => m.id === selfId()), send: extra('geo'), remove: m => store.deleteMessage(code, m.id), canDelete: m => shared.mineMsg(m) || isOwner() });
+const map = mapUI({ ...shared, lobby: () => data.lobby, geo: () => data.geo, drinks: () => data.drinks, closed: () => closed(), inside: () => data.members.some(m => m.id === selfId()), local: t => local(t), send: extra('geo'),
+  askWhere: () => { store.addMessage(code, { text: '📍 Vous êtes où ? Ouvrez l’onglet Carte et appuyez sur « Je suis là ».' }).then(() => toast('Message envoyé dans le chat.'), onError); },
+  remove: m => store.deleteMessage(code, m.id), canDelete: m => shared.mineMsg(m) || isOwner() });
 
 const standings = () => data.members.map(m => [m.name, totalOf(m.id)]).sort((a, b) => b[1] - a[1]);
 
@@ -421,7 +424,7 @@ function remember(sure) {
   savePrefs();
 }
 
-const TABS = [['drink', '🍺', 'Boire'], ['feed', '📰', 'Fil'], ['chat', '💬', 'Chat'], ['curve', '📈', 'Courbes'], ['rank', '🏆', 'Scores'], ['game', '🎲', 'Jeux']];
+const TABS = [['drink', '🍺', 'Boire'], ['feed', '📰', 'Fil'], ['chat', '💬', 'Chat'], ['map', '🗺️', 'Carte'], ['curve', '📈', 'Courbes'], ['rank', '🏆', 'Scores'], ['game', '🎲', 'Jeux']];
 
 function shell() {
   fill($('app'),
@@ -445,6 +448,7 @@ function shell() {
       h('div', { id: 'pane-chat', hidden: true },
         h('div', { class: 'seg', id: 'chat-view' }), h('div', { id: 'chat-list' }),
         composer({ id: 'chat', hint: 'Écris au groupe', cls: 'stick', send: m => store.addMessage(code, m) })),
+      h('div', { id: 'pane-map', hidden: true }),
       h('div', { id: 'pane-curve', hidden: true }),
       h('div', { id: 'pane-rank', hidden: true }),
       h('div', { id: 'pane-game', hidden: true }, h('section', { id: 'duels' }), gamesPane(() => data.members.map(m => m.name)))),
@@ -452,6 +456,7 @@ function shell() {
     h('nav', { class: 'tabs', 'aria-label': 'Écrans' }, TABS.map(([id, e, label]) =>
       h('button', { id: 'tab-' + id, onclick: () => openTab(id) }, h('span', { 'aria-hidden': 'true' }, e), label))));
   drawChatView();
+  map.mount($('pane-map'));
   openTab(tab);
   recipes();
   new IntersectionObserver(dots).observe(document.querySelector('#talk .composer'));
@@ -467,7 +472,9 @@ function openTab(id) {
   document.querySelector('footer').hidden = id === 'chat';
   refresh();
   id === 'chat' ? toBottom() : scrollTo(0, 0);
+  if (id === 'map') map.show();
 }
+const showMap = p => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (p) map.focus(p); openTab('map'); };
 
 const totalOf = id => sumEp(data.drinks.filter(d => d.m === id));
 const chatMsgs = () => data.messages.filter(m => !m.on);
@@ -495,7 +502,7 @@ function refresh() {
   if (tab === 'game') drawDuels();
   if (thread) thread();
   duels.redraw();
-  map.redraw();
+  if (tab === 'map') map.redraw();
   homeDraw?.();
   peeLog?.();
 
@@ -518,6 +525,9 @@ function dots() {
     if ((tab === t || (t === 'chat' && chatInView())) && last > seen[t]) { seen[t] = last; savePrefs(); }
     $('tab-' + t).classList.toggle('new', last > seen[t]);
   }
+  const place = Math.max(0, ...data.geo.filter(g => !g.me && g.by !== selfId()).map(g => g.msg.at));
+  if (tab === 'map' && place > (seen.map || 0)) { seen.map = place; savePrefs(); }
+  $('tab-map').classList.toggle('new', !closed() && place > (seen.map || 0));
 }
 
 // ---------- notifications ----------
@@ -591,7 +601,9 @@ function notifyGames(first) {
     const mineSo = JSON.stringify(d.hands.get(me)?.v ?? null);
     tell('turn' + d.id + mineSo, base || there || (d.by === me && !d.hands.has(last)), () => (d.hands.has(me) || d.by === me ? [avatar(p), 'À toi de jouer', `${d.game.name} contre ${nameOf(p.id)}`, go] : [avatar(who(d.by)), d.st.players.length > 2 ? `${nameOf(d.by)} défie tout le monde` : `${nameOf(d.by)} te défie !`, `${d.game.icon} ${d.game.name}`, go]));
   }
-  for (const g of data.geo) if (!g.me) tell('geo' + g.id, base || g.by === me || closed(), () => ['📍', `Nouvelle étape : ${g.name}`, `Ajoutée par ${nameOf(g.by)}`, () => { document.querySelectorAll('dialog[open]').forEach(x => x.close()); map.open(); }]);
+  for (const g of data.geo) if (!g.me) tell('geo' + g.id, base || g.edited || shared.mineMsg(g.msg) || g.by === me || closed(), () => g.meet
+    ? ['🚩', `Rendez-vous : ${g.name}`, `${g.due ? 'À ' + when(g.due) + ', d' : 'D'}onné par ${nameOf(g.by)}`, () => showMap(g)]
+    : ['📍', `Nouvelle étape : ${g.name}`, `Ajoutée par ${nameOf(g.by)}`, () => showMap(g)]);
   for (const d of [...data.drinks, ...data.empty]) if (d.theft) tell('steal' + d.id, base || shared.mineMsg(d.theft.msg) || !mine().some(m => m.id === d.theft.from), () => [avatar(who(d.m)), d.theft.from === me ? `🥷 ${nameOf(d.m)} t’a volé ton verre` : `🥷 ${nameOf(d.m)} a volé ${nameOf(d.theft.from)}`, `${fmt(d.raw)}\u00a0cl de ${plainName(d)}`, () => { document.querySelectorAll('dialog[open]').forEach(x => x.close()); openTab('feed'); }]);
   for (const [id, x] of data.homes) if (Date.now() - x.at < 864e5) tell('home' + x.msg.id, base || shared.mineMsg(x.msg), () => [avatar(who(id)), `${nameOf(id)} est à la maison`, '🏠 Bien rentré', () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); homeSheet(); }]);
   const n = news.at(-1);
@@ -774,8 +786,8 @@ function drawRecap() {
     menu.length > 0 && h('section', {}, head('Au bar', 'Le fil', go('feed')), h('ul', { class: 'card menu' }, menu.map(([name, k]) =>
       h('li', {}, h('span', {}, name), h('b', {}, k), h('i', { style: { width: k / menu[0][1] * 100 + '%' } }))))),
 
-    stops.length > 0 && (stops.length > 1 || stops[0].lat != null) && h('section', {}, head('Le parcours', 'Voir la carte', () => map.open()),
-      walked(stops) > 0.05 && h('p', { class: 'muted' }, `${stops.length} étapes, ${km(walked(stops))} à vol d’oiseau.`), stopRows(stops)),
+    stops.length > 0 && (stops.length > 1 || stops[0].lat != null) && h('section', {}, head('Le parcours', 'Voir la carte', () => showMap()),
+      walked(stops) > 0.05 && h('p', { class: 'muted' }, `${stops.length} étapes, ${km(walked(stops))} à vol d’oiseau.`), stopRows(stops, showMap)),
 
     pics.length > 0 && h('section', {}, head('Les photos', 'Tout voir', () => { chatView = 'photos'; drawChatView(); openTab('chat'); }),
       h('div', { class: 'photos' }, pics.slice(0, 6).map(photo))),
@@ -1041,7 +1053,7 @@ function drinkPane() {
   draw();
   // Sous le total, toujours visibles : pas besoin de descendre sous les boissons.
   const quickActs = h('div', { class: 'grid acts' },
-    [['pee', PEE, 'Pipi', pee, true], ['puke', PUKE, 'Vomi', puke, true], ['ate', '🍽️', 'Mangé', foodSheet], ['map', '🗺️', 'Carte', () => map.open()], ['home', '🏠', 'Rentré', homeSheet, true]].map(([id, e, label, run, n]) =>
+    [['pee', PEE, 'Pipi', pee, true], ['puke', PUKE, 'Vomi', puke, true], ['ate', '🍽️', 'Mangé', foodSheet], ['home', '🏠', 'Rentré', homeSheet, true]].map(([id, e, label, run, n]) =>
       h('button', { class: 'item eat', id, onclick: run }, h('span', { class: 'emo', 'aria-hidden': 'true' }, e), h('b', {}, label), n && h('span', { class: 'n', id: id + '-n' }, '0'))));
   return [quickActs, h('div', { class: 'searchbox' }, icon('search'), q), cats, seg, out, quick, mix];
 }
@@ -1501,7 +1513,7 @@ function partySheet() {
     h('div', { class: 'cover-row' }, logo(l, 'big'),
       h('p', {}, day(startOf(l)) + ' à ' + hour(startOf(l)), h('small', {}, `${data.members.length} ${data.members.length > 1 ? 'personnes' : 'personne'} · code ${code}`))),
     (l.place || l.lat != null) && h('a', { class: 'btn ghost', href: mapUrl(l), target: '_blank', rel: 'noopener' }, icon('pin'), l.place || 'Voir la position'),
-    h('button', { class: 'btn ghost', onclick: () => { d.close(); map.open(); } }, '🗺️ La carte de la soirée'),
+    h('button', { class: 'btn ghost', onclick: () => showMap() }, '🗺️ La carte de la soirée'),
     l.end && h('p', { class: 'note' }, `Terminée. ${lasted(l) ? 'Elle a duré ' + lasted(l) + '.' : ''}`),
     l.end && h('button', { class: 'btn ghost', onclick: () => { d.close(); shareSheet(code); } }, 'Lien pour la revoir'),
     isOwner() ? [h('button', { class: 'btn', onclick: () => { d.close(); editSheet(); } }, 'Modifier la soirée'),
