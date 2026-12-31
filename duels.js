@@ -435,7 +435,7 @@ export function verdict(du, c) {
 
 // c : me(), name(id), member(id), members(), duels(), send(objet, message à remplacer), remove(messages), mineMsg(message)
 export function duelUI(c) {
-  let live = null;
+  let live = null, sent = null;
   const find = id => c.duels().find(d => d.id === id);
   const put = (du, more) => {
     const old = du.hands.get(c.me());
@@ -497,7 +497,18 @@ export function duelUI(c) {
 
   async function launch(g, to, stake) {
     const id = await c.send({ g: g.id, s: rnd(2 ** 31), n: stake, ...(to ? { to } : {}) });
-    if (id) open(id);
+    if (!id) return;
+    // La base rend la main avant que le défi apparaisse ici : on l'ouvre dès qu'il arrive.
+    if (find(id)) return open(id);
+    clearTimeout(sent?.t);
+    sent = { id, t: setTimeout(() => { sent = null; toast('Le défi met du temps à partir. Tu le trouveras dans l’onglet Jeux.'); }, 10000) };
+  }
+  function arrived() {
+    if (!sent || !find(sent.id)) return;
+    const { id, t } = sent;
+    clearTimeout(t);
+    sent = null;
+    open(id);
   }
 
   const phones = () => c.members().filter(m => m.id !== c.me() && hasPhone(m));
@@ -546,5 +557,5 @@ export function duelUI(c) {
       over.length > 0 && h('section', { class: 'f' }, h('h3', { class: 'cat' }, 'Derniers résultats'), h('ul', { class: 'list' }, over.map(d => line(d, verdict(d, c))))));
   }
 
-  return { open, choose, setup, pane, redraw: () => live?.draw(), current: () => live?.id };
+  return { open, choose, setup, pane, redraw: () => { live?.draw(); arrived(); }, current: () => live?.id };
 }
