@@ -239,7 +239,7 @@ details.card{padding-block:6px}
 .chart .meal{font-size:17px}
 .item.eat{min-height:52px;padding-block:6px;background:var(--card2);border-color:#42526e}
 .item.eat:active{background:#33435f}
-.grid.acts{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.grid.acts{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
 .acts .eat{position:relative;display:grid;justify-items:center;align-content:center;gap:2px;padding:7px 0;min-height:66px;font-size:15px}
 .acts .emo{font-size:23px;line-height:1.2;width:auto}
 .acts .n{position:absolute;top:5px;right:7px;font-size:14px;font-weight:700;color:var(--amb);font-variant-numeric:tabular-nums}
@@ -612,3 +612,7 @@ body{overflow-wrap:break-word}
 .me-box .row .link{flex:1;min-height:44px}
 #toast{pointer-events:none}
 #toast button{pointer-events:auto}
+#home{grid-column:span 2}
+.kiss{gap:8px;background:var(--card)}
+.check{display:flex;align-items:center;gap:10px;min-height:44px}
+.check input{width:22px;height:22px;flex:none;accent-color:var(--amb2)}

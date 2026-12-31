@@ -93,11 +93,11 @@ export async function open(config, onError, testUid) {
         cb({ ...s, ...current, loaded: !!s.messages });
       };
       // Une écoute coupée par une erreur passagère reprend seule. Seul un refus veut dire « règles trop anciennes ».
-      const listen = (ref, next, denied) => {
+      const listen = (ref, next, denied, opts = {}) => {
         let stop, timer, wait = 2000, over = false;
         const go = () => {
           try {
-            stop = onSnapshot(ref, q => { wait = 2000; next(q); }, e => {
+            stop = onSnapshot(ref, opts, q => { wait = 2000; next(q); }, e => {
               if (over) return;
               if (e.code === 'permission-denied' && denied) return denied();
               onError(e, true);
@@ -121,7 +121,12 @@ export async function open(config, onError, testUid) {
         listen(all(code, 'members'), q => { s.members = rows(q).map(m => m.pic ? { ...m, pic: toUrl(m.pic) } : m); emit(); }),
         listen(all(code, 'drinks'), q => { s.drinks = rows(q); emit(); }),
         listen(all(code, 'foods'), q => { s.foods = rows(q); emit(); }, old),
-        listen(query(all(code, 'messages'), orderBy('at', 'desc'), limit(1500)), q => { s.messages = rows(q); emit(); }, old),
+        listen(query(all(code, 'messages'), orderBy('at', 'desc'), limit(1500)), q => {
+          // « wait » : pas encore reçu par la base.
+          const late = new Set(q.docs.filter(d => d.metadata.hasPendingWrites).map(d => d.id));
+          s.messages = rows(q).map(m => (late.has(m.id) ? { ...m, wait: true } : m));
+          emit();
+        }, old, { includeMetadataChanges: true }),
       ];
       return () => stops.forEach(f => f());
     },

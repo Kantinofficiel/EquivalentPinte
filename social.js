@@ -10,11 +10,11 @@ const dayMonth = t => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', 
 const LAST = 10;
 
 // Ce qu'on retient d'une soirée pour soi, au-delà du total d'EP.
-export function details(me, drinks, pees, wins, totals) {
+export function details(me, drinks, pees, kisses, wins, totals) {
   const own = drinks.filter(d => d.m === me), f = {}, mineEp = totals.get(me) || 0;
   for (const d of own) { const k = d.name.replace(/ \([^)]*\)$/, '').slice(0, 40); f[k] = (f[k] || 0) + 1; }
   return {
-    g: own.filter(d => d.abv > 0).length, v: Math.round(own.reduce((s, d) => s + d.vol, 0)), p: pees.filter(p => p.m === me).length, w: wins,
+    g: own.filter(d => d.abv > 0).length, v: Math.round(own.reduce((s, d) => s + d.vol, 0)), p: pees.filter(p => p.m === me).length, b: kisses, w: wins,
     r: 1 + [...totals.values()].filter(x => x > mineEp + 0.05).length, f,
   };
 }
@@ -27,7 +27,7 @@ export function statsOf(parties, now = Date.now()) {
   return {
     n: list.length, ep: r1(list.reduce((s, l) => s + l.me, 0)), best: r1(best?.me || 0), bestAt: best ? startOf(best) : 0,
     days: list.slice(-LAST).map(l => [startOf(l), r1(l.me)]),
-    k: full.length, g: sum('g'), v: sum('v'), p: sum('p'), w: sum('w'), one: full.filter(l => l.d.r === 1 && l.me > 0 && l.n > 1).length,
+    k: full.length, g: sum('g'), v: sum('v'), p: sum('p'), b: sum('b'), w: sum('w'), one: full.filter(l => l.d.r === 1 && l.me > 0 && l.n > 1).length,
     fav: Object.entries(fav).sort((a, b) => b[1] - a[1])[0]?.[0] || '',
   };
 }
@@ -36,7 +36,7 @@ export function readStats(json) {
   let s;
   try { s = JSON.parse(json); } catch { return null; }
   if (!s || typeof s !== 'object') return null;
-  const out = Object.fromEntries(['n', 'ep', 'best', 'bestAt', 'k', 'g', 'v', 'p', 'w', 'one'].map(k => [k, pos(s[k])]));
+  const out = Object.fromEntries(['n', 'ep', 'best', 'bestAt', 'k', 'g', 'v', 'p', 'b', 'w', 'one'].map(k => [k, pos(s[k])]));
   out.fav = clean(typeof s.fav === 'string' ? s.fav : '', 40);
   out.days = (Array.isArray(s.days) ? s.days : []).filter(d => Array.isArray(d) && pos(d[0]) && d[0] < 8e15 && Number.isFinite(d[1])).slice(-LAST).map(([t, e]) => [t, pos(e)]);
   return out;
@@ -57,7 +57,7 @@ function statsView(s, self) {
         s.days.map(([t, e]) => h('div', { class: e === top ? 'max' : null }, h('small', {}, fmt1(e)), h('i', { style: { height: Math.max(e / top * 100, 1) + 'px' } }), h('small', {}, dayMonth(t)))))),
     s.k > 0 && h('div', { class: 'card' }, h('h3', {}, 'En détail'), h('ul', { class: 'facts' },
       line('Verres notés', s.g), line('Bu en tout', fmt1(s.v / 100) + '\u00a0L'), s.fav && line('Boisson préférée', s.fav),
-      line('Pipis', s.p), line('Défis gagnés', s.w), line('Fois en tête du classement', s.one)),
+      line('Pipis', s.p), line('Choppes', s.b), line('Défis gagnés', s.w), line('Fois en tête du classement', s.one)),
       s.k < s.n && h('p', { class: 'muted' }, `Compté sur ${nb(s.k, 'soirée', 'soirées')} sur ${s.n}.` + (self ? ' Ouvre les autres depuis l’historique pour les ajouter.' : ''))));
 }
 
@@ -132,7 +132,7 @@ export function socialUI(c) {
       then?.();
     } },
       h('p', {}, 'Les gens de tes soirées pourront voir ton pseudo et ta photo, et te demander en ami.'),
-      h('p', {}, 'Seuls tes amis verront tes chiffres : soirées, EP, verres, pipis, défis.'),
+      h('p', {}, 'Seuls tes amis verront tes chiffres : soirées, EP, verres, pipis, choppes, défis.'),
       h('p', { class: 'muted' }, 'Ton âge, ton poids, tes lieux et le nom de tes soirées ne sont pas dans ce profil.'),
       h('div', { class: 'f' }, h('label', { for: 'so-name' }, 'Pseudo'), name), go));
   }

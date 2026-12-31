@@ -381,7 +381,7 @@ function enter(c) {
 }
 
 // Les défis, la carte et les retours passent aussi par les messages : on les met à part du chat.
-const SIDE = ['duel', 'geo', 'home', 'steal'];
+const SIDE = ['duel', 'geo', 'home', 'steal', 'kiss'];
 // Verres volés. La base ne laisse pas toucher au verre d'un autre : un vol est un message, et chaque téléphone refait le partage.
 // raw : volume d'origine. lost : ce qu'on lui a pris. theft : verre qui vient d'un vol. empty : verres pris en entier.
 function withThefts(list, msgs, members) {
@@ -411,13 +411,32 @@ function readHomes(list, members) {
   }
   return out;
 }
+// Choppes : m avec w (dans la soirée) ou n (un prénom), notée par n'importe qui. Les deux personnes citées peuvent la faire retirer pour tout le monde.
+const KISSES = [['😗', 'Smack'], ['😘', 'Petit bisou'], ['💋', 'Vraie pelle'], ['🔥', 'Torride'], ['🎯', 'Pour un gage'], ['🥴', 'À oublier']];
+function readKisses(list, members) {
+  const canon = id => members.find(p => p.id === id || p.links?.includes(id)), out = [], off = [];
+  for (const x of list) {
+    let o;
+    try { o = JSON.parse(x.text); } catch { continue; }
+    if (!o || typeof o !== 'object') continue;
+    if (typeof o.no === 'string') { off.push([o.no, x.by]); continue; }
+    const m = canon(o.m), w = typeof o.w === 'string' ? canon(o.w) : null;
+    if (!m || w?.id === m.id) continue;
+    out.push({ id: x.id, m: m.id, w: w?.id || null, name: w ? w.name : clean(typeof o.n === 'string' ? o.n : '', 20) || 'quelqu’un', kind: KISSES[o.k] || KISSES[0], hearts: Number.isInteger(o.q) && o.q >= 1 && o.q <= 5 ? o.q : 0, from: m.id !== x.by && m.by !== (x.from || x.by) ? x.by : null, note: clean(typeof o.t === 'string' ? o.t : '', 200), at: x.at, msg: x });
+  }
+  const kept = out.filter(k => !off.some(([id, by]) => id === k.id && (by === k.w || by === k.m)));
+  // Les deux l'ont notée chacun de leur côté : une seule fois.
+  return kept.filter((k, i) => !k.w || !kept.slice(0, i).some(p => [p.m, p.w].includes(k.m) && [p.m, p.w].includes(k.w) && k.at - p.at < 20 * 60e3));
+}
+const kissesOf = id => data.kisses.filter(k => k.m === id || k.w === id);
+
 function sortMessages(list, members) {
   const all = [...list].sort((a, b) => a.at - b.at);
-  return { messages: all.filter(m => !SIDE.includes(m.on)), homes: readHomes(all.filter(m => m.on === 'home'), members), duels: readDuels(all.filter(m => m.on === 'duel'), members), geo: readGeo(all.filter(m => m.on === 'geo')) };
+  return { messages: all.filter(m => !SIDE.includes(m.on)), kisses: readKisses(all.filter(m => m.on === 'kiss'), members), homes: readHomes(all.filter(m => m.on === 'home'), members), duels: readDuels(all.filter(m => m.on === 'duel'), members), geo: readGeo(all.filter(m => m.on === 'geo')) };
 }
-const extra = on => async (obj, old) => {
+const extra = on => async (obj, old, photo) => {
   if (!data.members.some(m => m.id === selfId())) { toast('Rejoins d’abord la soirée.'); return null; }
-  try { return await store.addMessage(code, { text: JSON.stringify(obj), on, drop: old?.id }); } catch (e) { onError(e); return null; }
+  try { return await store.addMessage(code, { text: JSON.stringify(obj), on, drop: old?.id, photo }); } catch (e) { onError(e); return null; }
 };
 const shared = {
   me: () => selfId(), name: id => nameOf(id), member: id => who(id), members: () => data.members,
@@ -465,7 +484,7 @@ function remember(sure) {
     code, name: l.name, at: l.at, start: l.start, end: l.end, place: l.place, emoji: l.emoji, logo: l.logo,
     own: isOwner(), self: selfId(), n: data.members.length, total: sumEp(data.drinks), me: sumEp(data.drinks.filter(d => d.m === selfId())),
     top: standings().slice(0, 20),
-    d: details(selfId(), data.drinks, data.pees, data.duels.filter(d => d.st.done && d.st.win.includes(selfId())).length, new Map(data.members.map(m => [m.id, totalOf(m.id)]))),
+    d: details(selfId(), data.drinks, data.pees, kissesOf(selfId()).length, data.duels.filter(d => d.st.done && d.st.win.includes(selfId())).length, new Map(data.members.map(m => [m.id, totalOf(m.id)]))),
     mates: data.members.filter(m => m.by === m.id && m.id !== store.uid && m.id !== selfId()).slice(0, 30).map(m => [m.id, m.name]),
   };
   const old = prefs.lobbies.find(p => p.code === code);
@@ -513,7 +532,12 @@ function shell() {
   new IntersectionObserver(dots).observe(document.querySelector('#talk .composer'));
 }
 
-const toBottom = () => scrollTo(0, document.documentElement.scrollHeight);
+// Le chat reste collé au dernier message, même quand une photo finit de charger et prend de la place.
+let stick = true;
+const atEnd = () => innerHeight + scrollY > document.documentElement.scrollHeight - 160;
+const toBottom = () => { stick = true; scrollTo(0, document.documentElement.scrollHeight); };
+addEventListener('scroll', () => { if (tab === 'chat') stick = atEnd(); }, { passive: true });
+document.addEventListener('load', e => { if (tab === 'chat' && stick && chatView === 'all' && e.target.tagName === 'IMG' && $('chat-list')?.contains(e.target)) toBottom(); }, true);
 function openTab(id) {
   tab = id;
   for (const [t] of TABS) {
@@ -650,6 +674,7 @@ function notifyGames(first) {
     ? ['🚩', `Rendez-vous : ${g.name}`, `${g.due ? 'À ' + when(g.due) + ', d' : 'D'}onné par ${nameOf(g.by)}`, () => showMap(g)]
     : ['📍', `Nouvelle étape : ${g.name}`, `Ajoutée par ${nameOf(g.by)}`, () => showMap(g)]);
   for (const d of [...data.drinks, ...data.empty]) if (d.theft) tell('steal' + d.id, base || shared.mineMsg(d.theft.msg) || !mine().some(m => m.id === d.theft.from), () => [avatar(who(d.m)), d.theft.from === me ? `🥷 ${nameOf(d.m)} t’a volé ton verre` : `🥷 ${nameOf(d.m)} a volé ${nameOf(d.theft.from)}`, `${fmt(d.raw)}\u00a0cl de ${plainName(d)}`, () => { document.querySelectorAll('dialog[open]').forEach(x => x.close()); drinkSheet(d); }]);
+  for (const k of data.kisses) tell('kiss' + k.id, base || shared.mineMsg(k.msg) || closed(), () => [avatar(who(k.m)), k.m === me || k.w === me ? `💋 ${nameOf(k.from || k.m)} a noté une choppe : toi et ${k.m === me ? k.name : nameOf(k.m)}` : `💋 ${nameOf(k.m)} a choppé ${k.name}`, `${k.kind[0]} ${k.kind[1]}${k.note ? ' · ' + k.note : ''}`, () => { closeAll(); kissView(k.m); }]);
   for (const [id, x] of data.homes) if (Date.now() - x.at < 864e5) tell('home' + x.msg.id, base || shared.mineMsg(x.msg), () => [avatar(who(id)), `${nameOf(id)} est à la maison`, '🏠 Bien rentré', () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); homeSheet(); }]);
   const n = news.at(-1);
   if (!n) return;
@@ -696,7 +721,7 @@ function notifSheet() {
 
 const dueNow = () => toClose({ ...data.lobby, code, own: isOwner() });
 function drawDrink() {
-  if (same($('pane-drink'), data.members, data.empty, data.drinks, data.foods, data.pees, data.pukes, [...data.homes.keys()], active, closed() && [data.lobby, data.messages, data.geo, data.duels.map(d => d.st)], dueNow())) return;
+  if (same($('pane-drink'), data.members, data.empty, data.drinks, data.foods, data.pees, data.pukes, data.kisses.map(k => [k.id, k.m, k.w]), [...data.homes.keys()], active, closed() && [data.lobby, data.messages, data.geo, data.duels.map(d => d.st)], dueNow())) return;
   for (const id of ['people', 'meter', 'adding', 'mylog']) $(id).hidden = closed();
   drawRecap();
   $('due-in').hidden = !dueNow();
@@ -708,6 +733,7 @@ function drawDrink() {
   fill($('pee-n'), peesOf(active));
   fill($('puke-n'), pukesOf(active).length);
   fill($('home-n'), data.homes.size);
+  fill($('kiss-n'), kissesOf(active).length);
   fill($('water-n'), dryOf(active, true));
   fill($('soft-n'), dryOf(active, false));
   const me = mine();
@@ -754,7 +780,7 @@ function drawDrink() {
 
 // ---------- soirée fermée ----------
 
-const TITLES = { water: 'Le mieux hydraté', bac: 'Pic d’alcoolémie', pee: 'Roi du pipi', litre: 'La descente', mix: 'L’explorateur', strong: 'Le plus corsé', steel: 'Vessie d’acier', duel: 'Le champion des défis', thief: 'Le pickpocket', food: 'Le gourmand', talk: 'Le bavard', pics: 'Le paparazzi', wise: 'Le sage' };
+const TITLES = { kiss: 'Le bourreau des cœurs', water: 'Le mieux hydraté', bac: 'Pic d’alcoolémie', pee: 'Roi du pipi', litre: 'La descente', mix: 'L’explorateur', strong: 'Le plus corsé', steel: 'Vessie d’acier', duel: 'Le champion des défis', thief: 'Le pickpocket', food: 'Le gourmand', talk: 'Le bavard', pics: 'Le paparazzi', wise: 'Le sage' };
 const nth = i => i === 0 ? '1er' : `${i + 1}e`;
 const plainName = d => d.name.replace(/ \([^)]*\)$/, '');
 
@@ -832,6 +858,8 @@ function drawRecap() {
 
     menu.length > 0 && h('section', {}, head('Au bar'), h('ul', { class: 'card menu' }, menu.map(([name, k]) =>
       h('li', {}, h('span', {}, name), h('b', {}, k), h('i', { style: { width: k / menu[0][1] * 100 + '%' } }))))),
+
+    data.kisses.length > 0 && h('section', {}, head('Les choppes'), h('ul', { class: 'list' }, data.kisses.slice().reverse().slice(0, 30).map(k => kissRow(k)))),
 
     stops.length > 0 && (stops.length > 1 || stops[0].lat != null) && h('section', {}, head('Le parcours', 'Voir la carte', () => showMap()),
       walked(stops) > 0.05 && h('p', { class: 'muted' }, `${stops.length} étapes, ${km(walked(stops))} à vol d’oiseau.`), stopRows(stops, showMap)),
@@ -1138,7 +1166,7 @@ function drinkPane() {
   draw();
   // Sous les boissons, juste avant le journal.
   const quickActs = h('div', { class: 'grid acts' },
-    [['water', '💧', 'Eau', waterSheet, true], ['soft', '🥤', 'Soft', softSheet, true], ['pee', PEE, 'Pipi', pee, true], ['puke', PUKE, 'Vomi', puke, true], ['ate', '🍽️', 'Mangé', foodSheet], ['home', '🏠', 'Rentré', homeSheet, true]].map(([id, e, label, run, n]) =>
+    [['water', '💧', 'Eau', waterSheet, true], ['soft', '🥤', 'Soft', softSheet, true], ['pee', PEE, 'Pipi', pee, true], ['puke', PUKE, 'Vomi', puke, true], ['ate', '🍽️', 'Mangé', foodSheet], ['kiss', '💋', 'Choppe', kissSheet, true], ['home', '🏠', 'Rentré', homeSheet, true]].map(([id, e, label, run, n]) =>
       h('button', { class: 'item eat', id, onclick: run }, h('span', { class: 'emo', 'aria-hidden': 'true' }, e), h('b', {}, label), n && h('span', { class: 'n', id: id + '-n' }, '0'))));
   return [h('div', { class: 'searchbox' }, icon('search'), q), cats, seg, out, quick, mix, quickActs];
 }
@@ -1309,8 +1337,8 @@ function photo(m) {
 }
 const dropMessage = m => ask('Supprimer ?', m.photo ? 'La photo disparaîtra pour tout le monde.' : 'Le message disparaîtra pour tout le monde.', 'Supprimer', () => store.deleteMessage(code, m.id, m.photo));
 
-const bubble = kind => m => keep(kind, m.id, [nameOf(m.by), who(m.by).pic?.length, m.text, m.photo, canDelete(m)], () => h('li', { class: 'msg' + (m.by === selfId() ? ' me' : '') },
-  h('div', { class: 'meta' }, avatar(who(m.by), 'mini'), h('small', {}, `${nameOf(m.by)} · ${when(m.at)}`),
+const bubble = kind => m => keep(kind, m.id, [nameOf(m.by), who(m.by).pic?.length, m.text, m.photo, m.wait, canDelete(m)], () => h('li', { class: 'msg' + (m.by === selfId() ? ' me' : '') },
+  h('div', { class: 'meta' }, avatar(who(m.by), 'mini'), h('small', {}, `${nameOf(m.by)} · ${m.wait ? 'envoi…' : when(m.at)}`),
     canDelete(m) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ce message', onclick: () => dropMessage(m) }, icon('trash'))),
   m.photo && photo(m),
   m.text && h('p', {}, m.text)));
@@ -1357,7 +1385,7 @@ function drawChat() {
     const pics = data.messages.filter(m => m.photo).reverse();
     return fill($('chat-list'), rulesNote(), pics.length ? h('div', { class: 'photos' }, pics.map(photo)) : h('p', { class: 'empty' }, 'Aucune photo pour l’instant.'));
   }
-  const near = innerHeight + scrollY > document.documentElement.scrollHeight - 160;
+  const near = stick || atEnd();
   const rows = chatMsgs();
   fill($('chat-list'), rulesNote(),
     canPush() && Notification.permission === 'default' && h('button', { class: 'btn ghost', onclick: askNotif }, '🔔 Me prévenir des nouveaux messages'),
@@ -1451,6 +1479,63 @@ function welcome(c, then) {
     try { store.setMember(c, selfId(), prefs.me); } catch (e) { onError(e); }
     then?.();
   } else profileSheet({ first: true, then });
+}
+
+// ---------- choppes ----------
+
+const hearts = n => '❤️'.repeat(n) + '🤍'.repeat(5 - n);
+function kissRow(k, done) {
+  const drop = canDelete(k.msg) && !closed() ? ['Supprimer', () => ask('Supprimer cette choppe\u00a0?', 'Elle disparaît pour tout le monde.', 'Supprimer', () => { store.deleteMessage(code, k.id, k.msg.photo); done?.(); })]
+    : k.w === selfId() || k.m === selfId() ? ['Retirer', () => ask('Retirer cette choppe\u00a0?', `${nameOf(k.from || k.m)} t’a cité. Elle disparaît pour tout le monde.`, 'Retirer', async () => { await tellKiss({ no: k.id }); done?.(); })] : null;
+  return h('li', { class: 'card kiss' },
+    h('div', { class: 'cover-row' }, avatar(who(k.m)), h('p', { class: 'grow' }, h('b', {}, `${nameOf(k.m)} et ${k.name}`), h('small', {}, `${when(k.at)} · ${k.kind[0]} ${k.kind[1]}${k.from ? ` · noté par ${nameOf(k.from)}` : ''}`)),
+      drop && h('button', { class: 'link', onclick: drop[1] }, drop[0])),
+    k.hearts > 0 && h('p', { role: 'img', 'aria-label': `Le baiser : ${k.hearts} sur 5` }, hearts(k.hearts)), k.note && h('p', {}, k.note), k.msg.photo && photo({ ...k.msg, text: k.note }));
+}
+const tellKiss = extra('kiss');
+function kissView(id) {
+  const list = h('ul', { class: 'list' });
+  // La base répond un instant après : on laisse la liste se mettre à jour.
+  const draw = () => fill(list, kissesOf(id).slice().reverse().map(k => kissRow(k, () => setTimeout(draw, 400))));
+  sheet(`💋 ${nameOf(id)}`, list);
+  draw();
+}
+function kissSheet() {
+  if (!active) return toast('Rejoins d’abord la soirée.');
+  let m = active, w = null, kind = 2, q = 0, pic = null;
+  const crew = h('div', { class: 'crew' }), whose = h('div', { class: 'crew' }), title = h('span', { class: 'lab' }), seen = h('div', {}), kinds = h('div', { class: 'grid' }), rate = h('div', { class: 'seg' }), shot = h('div', { class: 'thumb' });
+  const name = h('input', { id: 'kiss-name', maxlength: 20, autocomplete: 'off', placeholder: 'Prénom, facultatif', oninput: () => { if (name.value && w) { w = null; draw(); } } });
+  const note = h('input', { id: 'kiss-note', maxlength: 200, autocomplete: 'off', placeholder: 'ex : sur la piste, à minuit pile' });
+  const ok = h('input', { type: 'checkbox', id: 'kiss-ok' });
+  const draw = () => {
+    const others = data.members.filter(p => p.id !== m), had = kissesOf(m).length;
+    fill(whose, [...data.members].sort((a, b) => (b.id === selfId()) - (a.id === selfId())).map(p => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(m === p.id), onclick: () => { m = p.id; if (w === m) w = null; draw(); } }, avatar(p), h('span', {}, p.id === selfId() ? 'Moi' : p.name))));
+    fill(title, m === selfId() ? 'Tu as choppé' : `${nameOf(m)} a choppé`);
+    fill(seen, had > 0 && h('button', { type: 'button', class: 'btn ghost', onclick: () => { d.close(); kissView(m); } }, `Voir ${had > 1 ? `les ${had}` : 'la'} de ce soir`));
+    fill(crew, others.map(p => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(w === p.id), onclick: () => { w = w === p.id ? null : p.id; if (w) name.value = ''; draw(); } }, avatar(p), h('span', {}, p.name))));
+    fill(kinds, KISSES.map(([i, t], n) => h('button', { type: 'button', class: 'level', 'aria-pressed': String(kind === n), onclick: () => { kind = n; draw(); } }, h('span', { 'aria-hidden': 'true' }, i), t)));
+    fill(rate, [1, 2, 3, 4, 5].map(n => h('button', { type: 'button', 'aria-label': `${n} sur 5`, 'aria-pressed': String(q === n), onclick: () => { q = q === n ? 0 : n; draw(); } }, n <= q ? '❤️' : '🤍')));
+    fill(shot, pic ? [h('img', { src: pic, alt: 'Photo à envoyer' }), h('button', { type: 'button', class: 'link', onclick: () => { pic = null; ok.checked = false; draw(); } }, 'Retirer'),
+      h('label', { class: 'check', for: 'kiss-ok' }, ok, 'Tout le monde sur la photo est d’accord')]
+      : h('button', { type: 'button', class: 'btn ghost', onclick: () => pickPhoto(async f => { try { pic = await shrink(f, 1280, 330000); draw(); } catch { toast('Cette image ne s’ouvre pas. Essaie une autre photo.'); } }) }, icon('photo'), 'Ajouter une photo'));
+  };
+  draw();
+  const d = sheet('💋 Une choppe', data.members.length > 1 && [h('span', { class: 'lab' }, 'Qui'), whose], seen,
+    h('form', { onsubmit: async e => {
+      e.preventDefault();
+      if (closed()) return toast(CLOSED);
+      if (pic && !ok.checked) return toast('Coche la case pour envoyer la photo, ou retire-la.');
+      const go = e.target.querySelector('.btn:last-child');
+      go.disabled = true;
+      const n = clean(name.value, 20), t = clean(note.value, 200);
+      if (await tellKiss({ m, k: kind, ...(w ? { w } : n ? { n } : {}), ...(q ? { q } : {}), ...(t ? { t } : {}) }, null, pic)) { d.close(); toast('💋 C’est noté.'); } else go.disabled = false;
+    } },
+      title, crew,
+      h('div', { class: 'f' }, h('label', { for: 'kiss-name' }, 'Ou quelqu’un hors de la soirée'), name),
+      h('span', { class: 'lab' }, 'Quel genre'), kinds, h('span', { class: 'lab' }, 'Le baiser, sur 5'), rate,
+      h('div', { class: 'f' }, h('label', { for: 'kiss-note' }, 'Détails'), note), shot,
+      h('p', { class: 'muted' }, 'Toute la soirée le voit. Les personnes citées sont prévenues et peuvent faire retirer la choppe.'),
+      h('button', { class: 'btn' }, 'Noter')));
 }
 
 // Un profil fait sur un autre téléphone : le code d'une de ses soirées suffit pour la reprendre.
@@ -1556,6 +1641,7 @@ const RANKS = [
   { id: 'mix', icon: '🎨', name: 'Variété', of: p => new Set(p.drinks.map(d => d.name.replace(/ \([^)]*\)$/, ''))).size, show: count('boisson', 'boissons') },
   { id: 'strong', icon: '🌶️', name: 'Le plus corsé', of: p => Math.max(0, ...p.drinks.map(d => d.abv)), show: n => fmt(n) + '\u00a0%' },
   { id: 'steel', icon: '🐪', name: 'Vessie d’acier', of: p => (p.vol ? p.vol / (p.pees + 1) : 0), show: n => cl(n) + ' par pause' },
+  { id: 'kiss', icon: '💋', name: 'Choppes', of: p => p.kisses, show: count('choppe', 'choppes') },
   { id: 'duel', icon: '⚔️', name: 'Défis gagnés', of: p => p.wins, show: count('victoire', 'victoires') },
   { id: 'thief', icon: '🥷', name: 'Voleurs de verres', of: p => p.drinks.filter(d => d.theft).length, show: count('vol', 'vols') },
   { id: 'food', icon: '🍕', name: 'Gourmands', of: p => p.foods, show: count('repas', 'repas') },
@@ -1567,12 +1653,12 @@ let rankBy = 'ep';
 const stats = () => ranking(data.members, data.drinks).map(m => {
   const foods = data.foods.filter(f => f.m === m.id);
   // Soirée fermée : le taux du moment n'a plus de sens, on garde le plus haut.
-  return { ...m, glasses: m.drinks.filter(boozy).length, foods: foods.length, pees: peesOf(m.id), wins: data.duels.filter(d => d.st.done && d.st.win.includes(m.id)).length, vol: m.drinks.reduce((s, d) => s + d.vol, 0), msgs: data.messages.filter(x => x.by === m.id), bac: (closed() ? bacPeak : bacNow)(m, m.drinks, foods) };
+  return { ...m, kisses: kissesOf(m.id).length, glasses: m.drinks.filter(boozy).length, foods: foods.length, pees: peesOf(m.id), wins: data.duels.filter(d => d.st.done && d.st.win.includes(m.id)).length, vol: m.drinks.reduce((s, d) => s + d.vol, 0), msgs: data.messages.filter(x => x.by === m.id), bac: (closed() ? bacPeak : bacNow)(m, m.drinks, foods) };
 });
 const ranked = (people, r) => people.map(p => ({ p, n: r.of(p) })).sort((a, b) => (r.low ? a.n - b.n : b.n - a.n) || a.p.name.localeCompare(b.p.name, 'fr'));
 
 function drawRank() {
-  if (same($('pane-rank'), rankBy, data.members, data.drinks, data.pees, data.foods, data.messages, data.duels.map(d => d.st.win), data.lobby.end || Math.floor(Date.now() / 60e3))) return;
+  if (same($('pane-rank'), rankBy, data.members, data.drinks, data.pees, data.foods, data.messages, data.kisses.map(k => k.id), data.duels.map(d => d.st.win), data.lobby.end || Math.floor(Date.now() / 60e3))) return;
   const people = stats(), sorted = r => ranked(people, r);
   const r = RANKS.find(x => x.id === rankBy), rows = sorted(r), medals = ['🥇', '🥈', '🥉'];
   // Ex æquo : même place, même médaille.
@@ -1636,6 +1722,7 @@ function memberSheet(id) {
     m.links && h('p', { class: 'muted' }, `Profil suivi sur ${m.links.length + 1} téléphones.`),
     linked && h('button', { class: 'btn ghost', onclick: () => { d.close(); store.unlink(code, store.uid); toast(`Ce téléphone ne suit plus ${m.name}.`); } }, 'Détacher ce téléphone'),
     !linked && others.length > 0 && (own || isOwner()) && h('button', { class: 'btn ghost', onclick: () => { d.close(); others.forEach(x => store.unlink(code, x)); toast('Profil détaché des autres téléphones.'); } }, 'Détacher les autres téléphones'),
+    kissesOf(id).length > 0 && h('button', { class: 'btn ghost', onclick: () => kissView(id) }, `💋 ${count('choppe', 'choppes')(kissesOf(id).length)}`),
     journal(id).length === 0 ? h('p', { class: 'empty' }, closed() ? 'Aucun verre noté.' : 'Aucun verre pour l’instant.') :
       h('ul', { class: 'list' }, journal(id).map(x => row(x, false))),
     !self && !closed() && (guest || isOwner()) && h('button', { class: 'btn ghost', onclick: () => {
