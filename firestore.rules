@@ -185,6 +185,15 @@ service cloud.firestore {
         allow delete: if signedIn() && request.auth.uid == user;
       }
 
+      // Sauvegarde de l'historique d'un compte Google : personne d'autre ne peut l'ouvrir.
+      match /private/{id} {
+        allow get, delete: if signedIn() && request.auth.uid == user;
+        allow create, update: if signedIn() && request.auth.uid == user && id == 'backup'
+          && request.resource.data.keys().hasOnly(['json', 'at'])
+          && okName(request.resource.data.json, 700000)
+          && okTime(request.resource.data.at);
+      }
+
       // Demandes reçues : « sender » demande « user » en ami, ou accepte sa demande.
       match /asks/{sender} {
         allow get: if signedIn() && (request.auth.uid == user || request.auth.uid == sender);

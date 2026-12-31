@@ -10,6 +10,7 @@ import { gamesPane } from './games.js';
 import { duelUI, readDuels, verdict } from './duels.js';
 import { mapUI, readGeo, stopsOf, stopRows, walked, km } from './map.js';
 import { socialUI, details } from './social.js';
+import { accountUI } from './account.js';
 import qrcode from './vendor-qrcode.js';
 
 const PREFS = 'ep2_prefs';
@@ -228,6 +229,7 @@ function home(prefill = '') {
   lists();
   checkStates(() => { if (!code && dueBox.isConnected) lists(); });
   social.sync();
+  account.sync();
 
   fill($('app'),
     h('header', { class: 'hero' },
@@ -250,12 +252,21 @@ function home(prefill = '') {
 // Mes chiffres et mes amis, en dehors des soirées.
 const social = socialUI({
   store: () => store, prefs, savePrefs, url: () => window.EP_PREVIEW || location.href.split('#')[0], qr: qrOf,
+  account: () => account.view(),
   oldRules: 'Les amis demandent de publier la nouvelle version des règles Firebase. Tes stats et tes soirées marchent sans.',
   changed: () => { const el = $('social'); if (el) drawSocial(el); },
 });
+const account = accountUI({
+  store: () => store, prefs, savePrefs, social, recover: () => recoverSheet(),
+  // Jamais pendant une saisie ni sous un panneau ouvert.
+  redraw: () => { if (!code && $('social') && !document.querySelector('dialog[open]') && document.activeElement?.tagName !== 'INPUT') home(); },
+  // On change de personne : plus rien ne doit s'écrire sous l'ancienne.
+  quit: () => { stopWatch?.(); stopWatch = null; forget(); data = null; },
+  wipe: () => { try { localStorage.removeItem(PREFS); localStorage.removeItem('ep2_fav'); } catch {} },
+});
 function drawSocial(el) {
   const n = social.waiting();
-  fill(el, social.summary(), h('button', { class: 'btn ghost', id: 'my-stats', onclick: () => social.open() }, 'Mes stats et amis', n > 0 && h('span', { class: 'n-badge', 'aria-label': n > 1 ? `, ${n} demandes d’amis` : ', 1 demande d’ami' }, n)));
+  fill(el, social.summary(), h('button', { class: 'btn ghost', id: 'my-stats', onclick: () => social.open() }, 'Mes stats et amis', n > 0 && h('span', { class: 'n-badge', 'aria-label': n > 1 ? `, ${n} demandes d’amis` : ', 1 demande d’ami' }, n)), account.teaser());
 }
 
 const dueCard = (l, redraw) => h('section', { class: 'card due' },
@@ -1385,6 +1396,28 @@ function welcome(c, then) {
   } else profileSheet({ first: true, then });
 }
 
+// Un profil fait sur un autre téléphone : le code d'une de ses soirées suffit pour la reprendre.
+function recoverSheet() {
+  const inp = h('input', { id: 're-code', class: 'code-in', maxlength: 7, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'ABC234' });
+  const list = h('div', { class: 'me-box' }), go = h('button', { class: 'btn' }, 'Chercher');
+  sheet('Récupérer un ancien profil',
+    h('p', {}, h('b', {}, 'Tu as encore l’ancien téléphone\u00a0? '), 'Ouvre l’appli dessus et connecte-toi avec le même compte Google : tout son historique s’ajoute au tien.'),
+    h('p', {}, h('b', {}, 'Tu ne l’as plus\u00a0? '), 'Entre le code de chaque soirée, un ami la trouvera dans son historique. Puis touche ton nom.'),
+    h('form', { onsubmit: async e => {
+      e.preventDefault();
+      const c = readCode(inp.value);
+      if (!c) { toast('Le code fait 6 lettres et chiffres.'); return inp.focus(); }
+      go.disabled = true;
+      try {
+        const { members, inside } = await store.peek(c);
+        fill(list, inside ? [h('p', { class: 'note' }, 'Cette soirée est déjà dans ton profil.'), h('button', { class: 'btn ghost', onclick: () => { closeAll(); enter(c); } }, 'L’ouvrir')]
+          : [h('h3', {}, 'Qui es-tu\u00a0?'), people(members, m => take(c, m).then(closeAll).catch(onLink))]);
+      } catch (err) { fill(list); onError(err); }
+      go.disabled = false;
+    } }, h('label', { for: 're-code' }, 'Code de la soirée'), inp, go), list);
+}
+const closeAll = () => document.querySelectorAll('dialog[open]').forEach(x => x.close());
+
 // Un profil modifié part dans toutes mes soirées encore ouvertes, pas seulement celle à l'écran.
 function spread(change, here) {
   prefs.sentMe = here ? { [here]: prefs.meAt } : {};
@@ -1668,7 +1701,7 @@ async function start() {
   net();
   navigator.storage?.persist?.().catch(() => {});
   route();
-  social.start();
+  account.start().finally(() => social.start());
   addEventListener('hashchange', route);
 }
 

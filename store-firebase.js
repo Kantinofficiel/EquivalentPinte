@@ -1,9 +1,9 @@
 // Mode partagé : Firestore + connexion anonyme.
 import {
-  initializeApp, getAuth, onAuthStateChanged, signInAnonymously,
+  initializeApp, getAuth, onAuthStateChanged, signInAnonymously, GoogleAuthProvider, linkWithPopup, signInWithCredential, signOut, unlink,
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, collection, setDoc, updateDoc, deleteDoc, getDoc, getDocs, getDocFromServer, onSnapshot, writeBatch,
-  query, orderBy, limit, deleteField, Timestamp, Bytes,
+  query, orderBy, limit, deleteField, waitForPendingWrites, Timestamp, Bytes,
 } from './vendor-firebase.js';
 import { newCode, unite } from './logic.js';
 
@@ -186,13 +186,39 @@ export async function open(config, onError, testUid) {
     },
     // Profils et amis, en dehors des soirées. Tout échoue proprement si les règles publiées sont anciennes.
     social: socialOf(db, uid),
+    account: accountOf(db, uid, getAuth(app)),
+  };
+}
+
+// Hors réseau, une écriture attend sans fin : ici on préfère le dire.
+const soon = p => Promise.race([p, new Promise((ok, ko) => setTimeout(() => ko(new Error('unavailable')), 12000))]);
+
+// Google rattaché à l'identité anonyme : même identifiant, donc mêmes soirées, mêmes amis.
+function accountOf(db, uid, auth) {
+  const B = doc(db, 'users', uid, 'private', 'backup'), GOOGLE = 'google.com';
+  let cred;
+  return {
+    user() { const g = auth.currentUser?.providerData.find(p => p.providerId === GOOGLE); return g ? { email: g.email } : null; },
+    async connect() {
+      const p = new GoogleAuthProvider();
+      p.setCustomParameters({ prompt: 'select_account' });
+      try { await linkWithPopup(auth.currentUser, p); return 'linked'; } catch (e) {
+        cred = e.code === 'auth/credential-already-in-use' && GoogleAuthProvider.credentialFromError(e);
+        if (cred) return 'exists';
+        throw e;
+      }
+    },
+    // Ce qui a été noté sous l'ancienne identité doit partir avant d'en changer.
+    async change() { await soon(waitForPendingWrites(db)); await signInWithCredential(auth, cred); },
+    async leave() { await soon(waitForPendingWrites(db)); await signOut(auth); },
+    async forget() { await soon(deleteDoc(B)); await unlink(auth.currentUser, GOOGLE); },
+    async load() { const d = await getDocFromServer(B); return d.exists() ? d.data().json : null; },
+    save: json => soon(setDoc(B, { json, at: Timestamp.now() })),
   };
 }
 
 function socialOf(db, uid) {
   const U = u => doc(db, 'users', u), S = u => doc(db, 'users', u, 'stats', 'all'), A = (to, by) => doc(db, 'users', to, 'asks', by);
-  // Hors réseau, une écriture attend sans fin : ici on préfère le dire.
-  const soon = p => Promise.race([p, new Promise((ok, ko) => setTimeout(() => ko(new Error('unavailable')), 12000))]);
   return {
     watch: (cb, fail) => onSnapshot(query(collection(db, 'users', uid, 'asks'), orderBy('at', 'desc'), limit(100)), q => cb(rows(q)), fail),
     async card(u) { const d = await getDocFromServer(U(u)); return d.exists() ? { name: d.data().name, pic: d.data().pic ? toUrl(d.data().pic) : undefined } : null; },

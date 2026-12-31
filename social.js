@@ -66,7 +66,7 @@ const SORTS = [
   ['ep', 'Total', s => s.ep, v => fmt1(v) + '\u00a0EP'], ['best', 'Record', s => s.best, v => fmt1(v) + '\u00a0EP'],
 ];
 
-// c : store(), prefs, savePrefs(), changed() (une demande arrive ou part), url(), qr(url), oldRules
+// c : store(), prefs, savePrefs(), changed() (une demande arrive ou part), url(), qr(url), account(), oldRules
 export function socialUI(c) {
   const me = () => c.prefs.social ||= {}, on = () => !!me().on, api = () => c.store().social, uid = () => c.store().uid;
   let asks = [], stop = null, off = false, sortBy = 'avg', known = new Map(), seen = new Map(), painters = [];
@@ -121,6 +121,7 @@ export function socialUI(c) {
       go.disabled = true;
       c.prefs.pseudo = n;
       me().on = true;
+      me().at = Date.now();
       delete me().pub;
       try { await sync(); } catch (err) { me().on = false; save(); toast(why(err)); go.disabled = false; return; }
       save();
@@ -246,23 +247,28 @@ export function socialUI(c) {
       out.length > 0 && h('section', {}, h('h3', {}, 'En attente de réponse'), h('ul', { class: 'list' }, out.map(u => row(u, { name: sent()[u] })))),
       met.size > 0 && h('section', {}, h('h3', {}, 'Croisés en soirée'), h('ul', { class: 'list' }, [...met].slice(0, 30).map(([u, name]) => row(u, { name })))),
       h('button', { class: 'link', onclick: () => ask('Supprimer mon profil\u00a0?', 'Ton profil, tes chiffres publiés et tes amis seront effacés. Tes soirées et tes stats restent sur ce téléphone.', 'Supprimer', async () => {
-        try { await api().wipe(Object.keys(sent())); } catch (e) { return toast(why(e)); }
-        stop?.();
-        stop = null;
-        asks = [];
-        known.clear();
-        c.prefs.social = {};
-        save();
+        try { await wipe(); } catch (e) { return toast(why(e)); }
         paint();
         toast('Profil supprimé.');
       }) }, 'Supprimer mon profil'));
+  }
+
+  async function wipe() {
+    await api().wipe(Object.keys(sent()));
+    stop?.();
+    stop = null;
+    asks = [];
+    known.clear();
+    c.prefs.social = { at: Date.now() };
+    save();
   }
 
   function open() {
     const stats = h('div', { class: 'me-box' }), box = h('div', { class: 'me-box' });
     sheet('Mes stats et amis',
       h('div', { class: 'cover-row' }, avatar({ name: c.prefs.pseudo || '?', pic: c.prefs.me?.pic }, 'big'), h('h3', { class: 'grow' }, c.prefs.pseudo || 'Sans pseudo')),
-      stats, h('h2', { class: 'sec' }, 'Mes amis'), box);
+      stats, h('h2', { class: 'sec' }, 'Mes amis'), box,
+      h('h2', { class: 'sec' }, 'Mon compte'), c.account());
     fill(stats, statsView(own(), true));
     live(box, () => off ? fill(box, blocked())
       : on() ? friendsView(box)
@@ -271,7 +277,7 @@ export function socialUI(c) {
   }
 
   return {
-    start: quiet, sync: quiet, open, person,
+    start: quiet, sync: quiet, open, person, wipe,
     waiting: () => (off ? 0 : waiting().length),
     summary: () => { const s = own(); return s.n > 0 && tiles(s); },
   };

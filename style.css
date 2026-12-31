@@ -615,3 +615,4 @@ body{overflow-wrap:break-word}
 .n-badge{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--amb2);color:var(--on);font-size:14px;font-weight:700}
 .ask{display:grid;gap:8px}
 .me-box>.link{justify-self:center;min-height:44px}
+.me-box .row .link{flex:1;min-height:44px}
