@@ -1,7 +1,7 @@
 import { firebaseConfig } from './config.js';
 import {
   DRINKS, RATIOS, TIERS, GAUGE_MAX, PURE_CL_PER_EP,
-  ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES, FOODS, sipTime, newId, alike, fold,
+  ep, sumEp, tierOf, fmt, fmt1, num, validDrink, clean, readCode, ranking, when, LEVELS, SEXES, FOODS, sipTime, newId, alike, fold, hm, mark,
 } from './logic.js';
 import { CATS, CATALOG, search } from './catalog.js';
 import { $, h, fill, icon, avatar, toast, banner, sheet, ask, shrink, pickPhoto } from './ui.js';
@@ -98,9 +98,12 @@ let store;
 let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, span = null, only = [], metric = 'bac', peeLog = null, chatView = 'all';
 
 const invite = () => (window.EP_PREVIEW || location.href.split('#')[0]) + '#' + code;
-const setHash = c => { try { history.replaceState(null, '', location.href.split('#')[0] + (c ? '#' + c : '')); } catch {} };
+// push : entrer dans une soirée depuis l'accueil, pour que le retour du téléphone y ramène.
+const setHash = (c, push) => { try { history[push ? 'pushState' : 'replaceState'](push ? { party: c } : null, '', location.href.split('#')[0] + (c ? '#' + c : '')); } catch {} };
 // Évite de redessiner un écran dont les données n'ont pas bougé.
-const same = (el, ...parts) => { const k = JSON.stringify(parts); if (el.memo === k) return true; el.memo = k; return false; };
+// Les photos de profil (16 000 caractères chacune) sont comparées par leur empreinte.
+const brief = (k, v) => (typeof v === 'string' && v.length > 400 ? mark(v) : v);
+const same = (el, ...parts) => { const k = JSON.stringify(parts, brief); if (el.memo === k) return true; el.memo = k; return false; };
 // Réutilise la carte ou la bulle déjà affichée : les photos ne clignotent pas.
 let nodes = {};
 function keep(kind, id, sig, make) {
@@ -130,8 +133,8 @@ const lasted = l => {
 };
 // Date et heure locales, au format d'un champ datetime-local.
 const local = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
-const day = t => new Date(t).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' });
-const hour = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const DAY = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' });
+const day = t => DAY.format(t), hour = hm;
 
 const logo = (l, cls = '') => h('span', { class: 'cover ' + cls, 'aria-hidden': 'true' }, l.logo ? h('img', { src: l.logo, alt: '' }) : l.emoji || '🍻');
 const mapUrl = l => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(l.lat != null ? `${l.lat},${l.lng}` : l.place);
@@ -206,9 +209,7 @@ function home(prefill = '') {
     try { await fn(); } catch (e) { onError(e); btn.disabled = false; }
   };
 
-  const create = h('section', { class: 'card' }, h('h2', {}, 'Créer une soirée'),
-    h('p', { class: 'muted' }, 'Nom, lieu, heure et logo : tu pourras tout changer après.'),
-    h('button', { class: 'btn', id: 'new', onclick: () => {
+  const create = h('button', { class: 'btn', id: 'new', onclick: () => {
       if (!clean(pseudo.value, 20)) { toast('Choisis d’abord ton pseudo.'); pseudo.focus(); return; }
       const f = lobbyFields();
       const d = sheet('Nouvelle soirée', h('form', { onsubmit: e => {
@@ -220,16 +221,15 @@ function home(prefill = '') {
           welcome(c, () => store.live && code === c && shareSheet(c));
         });
       } }, f.el, h('button', { class: 'btn' }, 'Créer la soirée')));
-    } }, 'Nouvelle soirée'));
+    } }, 'Nouvelle soirée');
 
-  const join = h('form', { class: 'card', onsubmit: e => {
+  const join = h('form', { class: 'f', onsubmit: e => {
     e.preventDefault();
     const c = readCode(codeIn.value);
     if (!c) { toast('Le code fait 6 lettres et chiffres.'); return codeIn.focus(); }
     guard(e.target.querySelector('.btn'), () => arrive(c));
-  } }, h('h2', {}, 'Rejoindre une soirée'),
-    h('label', { for: 'code' }, 'Code de la soirée'), codeIn,
-    h('button', { class: 'btn' + (prefill ? '' : ' ghost') }, 'Rejoindre'));
+  } }, h('label', { for: 'code' }, prefill ? 'Tu es invité à cette soirée' : 'Ou rejoins avec un code'),
+    h('div', { class: 'join' }, codeIn, h('button', { class: 'btn' + (prefill ? '' : ' ghost') }, 'Rejoindre')));
 
   document.title = 'EP Tracker';
   const socialBox = h('div', { id: 'social' });
@@ -264,9 +264,9 @@ function home(prefill = '') {
       h('section', { class: 'card' }, h('div', { class: 'cover-row' },
         h('button', { class: 'avatar-b', 'aria-label': 'Mon profil', onclick: () => profileSheet() }, avatar({ name: prefs.pseudo || '?', pic: prefs.me?.pic }, 'big')),
         h('div', { class: 'f grow' }, h('label', { for: 'pseudo' }, 'Ton pseudo'), pseudo)),
-        h('button', { class: 'btn ghost', onclick: () => profileSheet() }, prefs.me ? 'Modifier mon profil' : 'Compléter mon profil'),
+        !prefs.me && h('button', { class: 'btn ghost', onclick: () => profileSheet() }, 'Ajouter ma photo et mon profil'),
         socialBox),
-      prefill ? [join, create] : [create, join],
+      h('section', { class: 'card' }, h('h2', {}, prefill ? 'Rejoindre une soirée' : 'Une soirée'), prefill ? join : [create, join]),
       pastBox),
     foot());
 }
@@ -274,7 +274,7 @@ function home(prefill = '') {
 // Mes chiffres et mes amis, en dehors des soirées.
 const social = socialUI({
   store: () => store, prefs, savePrefs, url: () => window.EP_PREVIEW || location.href.split('#')[0], qr: qrOf,
-  account: () => account.view(),
+  account: () => account.view(), edit: () => profileSheet(), open: c => { closeAll(); enter(c); },
   oldRules: 'Les amis demandent de publier la nouvelle version des règles Firebase. Tes stats et tes soirées marchent sans.',
   changed: () => { const el = $('social'); if (el) drawSocial(el); },
 });
@@ -287,8 +287,12 @@ const account = accountUI({
   wipe: () => { try { localStorage.removeItem(PREFS); localStorage.removeItem('ep2_fav'); } catch {} },
 });
 function drawSocial(el) {
-  const n = social.waiting();
-  fill(el, social.summary(), h('button', { class: 'btn ghost', id: 'my-stats', onclick: () => social.open() }, 'Mes stats et amis', n > 0 && h('span', { class: 'n-badge', 'aria-label': n > 1 ? `, ${n} demandes d’amis` : ', 1 demande d’ami' }, n)), account.teaser());
+  const n = social.waiting(), sum = social.summary();
+  fill(el, sum && h('button', { class: 'sum', 'aria-label': 'Ouvrir mes stats', onclick: () => social.open('stats') }, sum),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn ghost', id: 'my-stats', onclick: () => social.open('stats') }, '📊 Mes stats'),
+      h('button', { class: 'btn ghost', id: 'my-friends', onclick: () => social.open('friends') }, '👥 Amis', n > 0 && h('span', { class: 'n-badge', 'aria-label': n > 1 ? `, ${n} demandes d’amis` : ', 1 demande d’ami' }, n))),
+    account.teaser());
 }
 
 const dueCard = (l, redraw) => h('section', { class: 'card due' },
@@ -339,6 +343,13 @@ const foot = () => h('footer', {},
 
 // ---------- soirée ----------
 
+// Par l'historique quand on vient de l'accueil ; directement si le navigateur ne réagit pas.
+function goHome() {
+  if (!history.state?.party) return home();
+  const c = code;
+  history.back();
+  setTimeout(() => { if (code === c && !document.querySelector('.hero')) home(); }, 250);
+}
 function enter(c) {
   stopWatch?.();
   code = c;
@@ -351,8 +362,11 @@ function enter(c) {
   nodes = {};
   missed = [];
   chatCount = 0;
+  chatMax = CHAT;
+  for (const k in places) delete places[k];
+  wholeLog = false;
   chatView = 'all';
-  setHash(c);
+  setHash(c, !readCode(location.hash.slice(1)) && !!document.querySelector('.hero'));
   scrollTo(0, 0);
   fill($('app'), h('p', { class: 'boot' }, 'Ouverture de la soirée…'),
     h('p', { class: 'boot' }, h('button', { class: 'btn ghost', onclick: () => home() }, 'Retour')));
@@ -369,7 +383,8 @@ function enter(c) {
     const first = !data, wasClosed = closed();
     data = { ...d, foods: d.foods.filter(f => f.icon !== PEE && f.icon !== PUKE), pees: d.foods.filter(f => f.icon === PEE), pukes: d.foods.filter(f => f.icon === PUKE), ...sortMessages(d.messages, d.members), ...withThefts(d.drinks, d.messages, d.members) };
     if (!mine().some(m => m.id === active)) active = (mine().find(m => m.id === selfId()) || mine()[0])?.id ?? null;
-    if (first) catchUp();
+    // En rejoignant une première soirée, on a enfin un pseudo : la carte peut partir.
+    if (first) { catchUp(); social.sync(); }
     if (first || !$('lobby')) shell();
     if (!first && wasClosed !== closed() && tab === 'drink') scrollTo(0, 0);
     remember();
@@ -486,7 +501,7 @@ function remember(sure) {
     own: isOwner(), self: selfId(), n: data.members.length, total: sumEp(data.drinks), me: sumEp(data.drinks.filter(d => d.m === selfId())),
     top: standings().slice(0, 20),
     d: details(selfId(), data.drinks, data.pees, kissesOf(selfId()).length, data.duels.filter(d => d.st.done && d.st.win.includes(selfId())).length, new Map(data.members.map(m => [m.id, totalOf(m.id)]))),
-    mates: data.members.filter(m => m.by === m.id && m.id !== store.uid && m.id !== selfId()).slice(0, 30).map(m => [m.id, m.name]),
+    mates: data.members.filter(m => m.by === m.id && m.id !== store.uid && m.id !== selfId()).slice(0, 30).map(m => (m.links?.length ? [m.id, m.name, m.links] : [m.id, m.name])),
   };
   const old = prefs.lobbies.find(p => p.code === code);
   if (old && JSON.stringify(old) === JSON.stringify({ ...x })) return;
@@ -501,7 +516,7 @@ const TABS = [['drink', '🍺', 'Boire'], ['chat', '💬', 'Chat'], ['map', '�
 function shell() {
   fill($('app'),
     h('header', { class: 'bar', id: 'lobby' },
-      h('button', { class: 'ic', 'aria-label': 'Retour à l’accueil', onclick: () => home() }, icon('back')),
+      h('button', { class: 'ic', 'aria-label': 'Retour à l’accueil', onclick: goHome }, icon('back')),
       h('button', { class: 'title grow', id: 'title', onclick: partySheet }),
       h('button', { class: 'ic', 'aria-label': 'Réglages de la soirée', onclick: settingsSheet }, icon('gear')),
       h('button', { class: 'ic hot', id: 'invite', 'aria-label': 'Inviter', onclick: () => closed() ? shareRecap() : shareSheet(code) }, icon('share'))),
@@ -539,7 +554,11 @@ const atEnd = () => innerHeight + scrollY > document.documentElement.scrollHeigh
 const toBottom = () => { stick = true; scrollTo(0, document.documentElement.scrollHeight); };
 addEventListener('scroll', () => { if (tab === 'chat') stick = atEnd(); }, { passive: true });
 document.addEventListener('load', e => { if (tab === 'chat' && stick && chatView === 'all' && e.target.tagName === 'IMG' && $('chat-list')?.contains(e.target)) toBottom(); }, true);
+const places = {};
 function openTab(id) {
+  // Retoucher l'onglet du moment remonte en haut ; revenir sur un onglet retrouve sa place.
+  const again = tab === id && !$('pane-' + id).hidden;
+  if (!again) places[tab] = { y: scrollY, at: Date.now() };
   tab = id;
   for (const [t] of TABS) {
     $('pane-' + t).hidden = t !== id;
@@ -547,7 +566,10 @@ function openTab(id) {
   }
   document.querySelector('footer').hidden = id === 'chat';
   refresh();
-  id === 'chat' ? toBottom() : scrollTo(0, 0);
+  const p = places[id];
+  if (id === 'chat') toBottom();
+  else if (again) scrollTo({ top: 0, behavior: 'smooth' });
+  else scrollTo(0, p && Date.now() - p.at < 180e3 ? p.y : 0);
   if (id === 'map') map.show();
 }
 const showMap = p => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); if (p) map.focus(p); openTab('map'); };
@@ -651,7 +673,7 @@ function summary(list) {
 }
 const myTurns = () => (closed() ? [] : data.duels.filter(d => !d.st.done && !d.st.void && Date.now() - d.at < 6 * 3600e3 && d.st.todo.includes(selfId())));
 function drawDuels() {
-  if (!same($('duels'), data.duels.map(d => [d.id, d.st, d.hands.size]), data.members.map(m => [m.id, m.name, m.links, m.pic?.length]), Math.floor(Date.now() / 6e5))) duels.pane($('duels'));
+  if (!same($('duels'), data.duels.map(d => [d.id, d.st, d.hands.size]), data.members.map(m => [m.id, m.name, m.links, m.pic && mark(m.pic)]), Math.floor(Date.now() / 6e5))) duels.pane($('duels'));
 }
 // Défi reçu, tour de jouer, résultat, nouvelle étape : un bandeau, une fois par événement.
 let told = new Set(), later = null;
@@ -776,7 +798,8 @@ function drawDrink() {
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, active ? 'Journal de ' + nameOf(active) : 'Journal'),
       glasses > 0 && h('span', { class: 'muted' }, glasses + (glasses > 1 ? ' verres' : ' verre'))),
     log.length === 0 ? h('p', { class: 'empty' }, 'Aucun verre pour l’instant. Santé\u00a0! 🥂') :
-      h('ul', { class: 'list' }, log.map(d => row(d, true)))));
+      h('ul', { class: 'list' }, log.slice(0, wholeLog ? 999 : 8).map(d => row(d, true))),
+    log.length > 8 && h('button', { class: 'btn ghost', onclick: () => { wholeLog = !wholeLog; $('pane-drink').memo = null; drawDrink(); } }, wholeLog ? 'Réduire le journal' : `Voir tout le journal (${log.length})`)));
 }
 
 // ---------- soirée fermée ----------
@@ -903,6 +926,7 @@ function reopen() { store.setEnd(code, null).catch(onLink); toast('Soirée rouve
 const both = () => [...data.drinks, ...data.empty, ...data.foods, ...data.pees, ...data.pukes].sort((a, b) => b.at - a.at);
 // Eau et softs : notés dans le journal, mais pas comptés comme des verres d'alcool.
 const boozy = d => d.abv > 0;
+let wholeLog = false;
 const isWater = d => d.abv === 0 && /^eau\b/.test(fold(d.name));
 const dryOf = (id, water) => data.drinks.filter(d => d.m === id && d.abv === 0 && isWater(d) === water).length;
 const journal = id => both().filter(x => x.m === id);
@@ -1338,11 +1362,12 @@ function photo(m) {
 }
 const dropMessage = m => ask('Supprimer ?', m.photo ? 'La photo disparaîtra pour tout le monde.' : 'Le message disparaîtra pour tout le monde.', 'Supprimer', () => store.deleteMessage(code, m.id, m.photo));
 
-const bubble = kind => m => keep(kind, m.id, [nameOf(m.by), who(m.by).pic?.length, m.text, m.photo, m.wait, canDelete(m)], () => h('li', { class: 'msg' + (m.by === selfId() ? ' me' : '') },
-  h('div', { class: 'meta' }, avatar(who(m.by), 'mini'), h('small', {}, `${nameOf(m.by)} · ${m.wait ? 'envoi…' : when(m.at)}`),
-    canDelete(m) && h('button', { class: 'ic small', 'aria-label': 'Supprimer ce message', onclick: () => dropMessage(m) }, icon('trash'))),
+const face = id => { const p = who(id).pic; return p && mark(p); };
+// Messages qui se suivent : un seul en-tête. Toucher un message montre l'heure et permet de le supprimer.
+const bubble = kind => (m, i, all) => { const on = all[i - 1]?.by === m.by && m.at - all[i - 1].at < 5 * 60e3 && !m.wait; return keep(kind, m.id, [nameOf(m.by), face(m.by), m.text, m.photo, m.wait, on, canDelete(m)], () => h('li', { class: 'msg' + (m.by === selfId() ? ' me' : '') + (on ? ' next' : '') },
+  !on && h('div', { class: 'meta' }, avatar(who(m.by), 'mini'), h('small', {}, `${nameOf(m.by)} · ${m.wait ? 'envoi…' : when(m.at)}`)),
   m.photo && photo(m),
-  m.text && h('p', {}, m.text)));
+  m.text && h(canDelete(m) ? 'button' : 'p', { class: 'bub', ...(canDelete(m) ? { onclick: () => { const d = sheet(nameOf(m.by), h('p', { class: 'muted' }, when(m.at)), h('p', {}, m.text), h('button', { class: 'btn ghost', onclick: () => { d.close(); dropMessage(m); } }, 'Supprimer ce message')); } } : {}) }, m.text))); };
 
 function composer({ id, hint, cls = '', send }) {
   let pic = null;
@@ -1380,8 +1405,18 @@ function drawChatView() {
     h('button', { 'aria-pressed': String(chatView === id), onclick: () => { chatView = id; drawChatView(); drawChat(); if (id === 'all') toBottom(); } }, t)));
 }
 let chatCount = 0;
+// Seuls les derniers messages sont affichés : une longue soirée s'ouvre aussi vite qu'une courte.
+const CHAT = 60;
+let chatMax = CHAT;
+function moreChat() {
+  const end = document.documentElement.scrollHeight - scrollY;
+  chatMax += CHAT;
+  stick = false;
+  drawChat();
+  scrollTo(0, document.documentElement.scrollHeight - end);
+}
 function drawChat() {
-  if (same($('chat-list'), chatView, data.messages, data.members, data.oldRules)) return;
+  if (same($('chat-list'), chatView, chatMax, data.messages, data.members, data.oldRules)) return;
   if (chatView === 'photos') {
     const pics = data.messages.filter(m => m.photo).reverse();
     return fill($('chat-list'), rulesNote(), pics.length ? h('div', { class: 'photos' }, pics.map(photo)) : h('p', { class: 'empty' }, 'Aucune photo pour l’instant.'));
@@ -1390,7 +1425,8 @@ function drawChat() {
   const rows = chatMsgs();
   fill($('chat-list'), rulesNote(),
     canPush() && Notification.permission === 'default' && h('button', { class: 'btn ghost', onclick: askNotif }, '🔔 Me prévenir des nouveaux messages'),
-    rows.length ? h('ul', { class: 'msgs' }, rows.map(bubble('chat'))) : h('p', { class: 'empty' }, 'Lance la discussion ou envoie la première photo.'));
+    rows.length > chatMax && h('button', { class: 'btn ghost', onclick: moreChat }, `Voir les ${Math.min(CHAT, rows.length - chatMax)} messages d’avant`),
+    rows.length ? h('ul', { class: 'msgs' }, rows.slice(-chatMax).map(bubble('chat'))) : h('p', { class: 'empty' }, 'Lance la discussion ou envoie la première photo.'));
   if (rows.length > chatCount && (near || rows.at(-1).by === selfId())) toBottom();
   chatCount = rows.length;
 }
@@ -1614,6 +1650,7 @@ function profileSheet({ m, first, then } = {}) {
     d.close();
     if (!c) home();
     else social.sync();
+    social.repaint();
     if (!first) toast('Profil enregistré.');
   } },
     h('div', { class: 'cover-row' }, face, h('div', { class: 'f grow' }, h('label', { for: 'pr-name' }, 'Pseudo'), name)), drop,
@@ -1716,8 +1753,8 @@ function memberSheet(id) {
       h('p', {}, h('b', {}, peesOf(id)), h('small', {}, peesOf(id) > 1 ? 'pipis' : 'pipi'))),
     h('p', { class: 'center' }, t.emoji + ' ' + t.title),
     own && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet({ m }); } }, 'Modifier le profil'),
-    self ? h('button', { class: 'btn ghost', onclick: () => { d.close(); social.open(); } }, 'Mes stats et amis')
-      : m.by === m.id && h('button', { class: 'btn ghost', onclick: () => { d.close(); social.person(id, m); } }, 'Voir ses stats, demander en ami'),
+    self ? h('button', { class: 'btn ghost', onclick: () => { d.close(); social.open('stats'); } }, 'Mes stats de toutes les soirées')
+      : m.by === m.id && social.inParty(id, m),
     !own && h('button', { class: 'btn ghost', onclick: () => { d.close(); takeSheet(m); } }, 'C’est moi, reprendre ce profil'),
     m.links && h('p', { class: 'muted' }, `Profil suivi sur ${m.links.length + 1} téléphones.`),
     linked && h('button', { class: 'btn ghost', onclick: () => { d.close(); store.unlink(code, store.uid); toast(`Ce téléphone ne suit plus ${m.name}.`); } }, 'Détacher ce téléphone'),
@@ -1859,10 +1896,24 @@ function route() {
     return social.person(friend);
   }
   const c = readCode(location.hash.slice(1));
-  if (!c || c === code) return code ? undefined : home();
+  if (c && c === code) return;
+  if (!c) { closeAll(); return home(); }
   prefs.lobbies.some(l => l.code === c) ? enter(c) : home(c);
 }
 
-if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.EP_PREVIEW)
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+// L'appli s'ouvre depuis le téléphone, sans attendre le réseau. Une nouvelle version s'installe derrière, puis s'affiche.
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.EP_PREVIEW) {
+  const sw = navigator.serviceWorker;
+  let known = !!sw.controller, seenAt = Date.now();
+  sw.register('sw.js').then(r => document.addEventListener('visibilitychange', () => {
+    if (document.hidden || Date.now() - seenAt < 10 * 60e3) return;
+    seenAt = Date.now();
+    r.update().catch(() => {});
+  })).catch(() => {});
+  sw.addEventListener('controllerchange', () => {
+    if (!known) { known = true; return; }
+    const busy = document.querySelector('dialog[open]') || document.activeElement?.tagName === 'INPUT';
+    !busy && (!code || performance.now() < 8000) ? location.reload() : toast('Nouvelle version prête.', { label: 'Recharger', run: () => location.reload() });
+  });
+}
 start();

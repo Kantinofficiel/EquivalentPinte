@@ -10,3 +10,5 @@ Une pinte de 50 cl à 10 % vaut 10 EP (EP = cl × degré ÷ 50). On crée une so
 - `vendor-*.js` : bibliothèques Firebase et QR code, déjà empaquetées.
 
 Aucune étape de build : GitHub Pages sert les fichiers tels quels.
+
+Après chaque changement, augmenter le numéro `CACHE` dans `sw.js` : sinon les téléphones gardent l’ancienne version.

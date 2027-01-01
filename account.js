@@ -9,7 +9,7 @@ const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
 export function snapshot(prefs, fav) {
   const { pseudo, me, meAt, recipes, social = {} } = prefs;
   const lobbies = prefs.lobbies.map(({ logo, ...l }) => l).sort((a, b) => (a.code < b.code ? -1 : 1));
-  const make = list => JSON.stringify({ v: 1, pseudo, me, meAt, recipes: recipes || [], fav, social: { on: !!social.on, sent: social.sent || {}, at: social.at || 0 }, lobbies: list });
+  const make = list => JSON.stringify({ v: 1, pseudo, me, meAt, recipes: recipes || [], fav, social: { on: !social.off, off: !!social.off, sent: social.sent || {}, later: social.later || {}, at: social.at || 0 }, lobbies: list });
   const json = make(lobbies);
   return json.length <= MAX ? json : make(lobbies.map(({ mates, top, ...l }) => l));
 }
@@ -27,7 +27,7 @@ export function merge(prefs, r, theirs) {
   prefs.recipes = [...(prefs.recipes || []), ...recipes.filter(x => !(prefs.recipes || []).some(y => same(x, y)))].slice(0, 40);
   if (typeof r.pseudo === 'string' && r.pseudo && (theirs || !prefs.pseudo || (r.meAt || 0) > (prefs.meAt || 0))) prefs.pseudo = r.pseudo.slice(0, 20);
   if (isObj(r.me) && (theirs || !prefs.me || (r.meAt || 0) > (prefs.meAt || 0))) { prefs.me = r.me; prefs.meAt = r.meAt; }
-  if (isObj(r.social) && (theirs || (r.social.at || 0) > (prefs.social?.at || 0))) prefs.social = { on: !!r.social.on, sent: isObj(r.social.sent) ? r.social.sent : {}, at: r.social.at || 0 };
+  if (isObj(r.social) && (theirs || (r.social.at || 0) > (prefs.social?.at || 0))) prefs.social = { off: !!r.social.off, sent: isObj(r.social.sent) ? r.social.sent : {}, later: isObj(r.social.later) ? r.social.later : {}, at: r.social.at || 0 };
 }
 
 // c : store(), prefs, savePrefs(), social, redraw(), recover(), quit(), wipe()
@@ -112,13 +112,13 @@ export function accountUI(c) {
   async function other() {
     const mine = c.prefs.lobbies.filter(l => !l.gone), host = mine.find(l => l.own && !l.end);
     if (host) return void sheet('Clos d’abord ta soirée', h('p', {}, `Ce compte Google a déjà un profil. En l’ouvrant ici, tu ne serais plus l’hôte de « ${host.name} », encore ouverte. Clos-la, puis reconnecte-toi.`));
-    if (!mine.length && !c.prefs.social?.on) return change([]);
+    if (!mine.length && !c.social.active()) return change([]);
     ask('Ouvrir ton profil Google\u00a0?', `Ce compte a déjà un profil. ${mine.length > 1 ? `Les ${mine.length} soirées de ce téléphone s’y ajoutent.` : mine.length ? 'La soirée de ce téléphone s’y ajoute.' : ''}`
-      + (mine.some(l => l.own) ? ' Tu ne pourras plus rouvrir ni supprimer celles que tu as créées ici.' : '') + (c.prefs.social?.on ? ' Les amis ajoutés depuis ce téléphone seront à redemander.' : ''), 'Ouvrir', () => change(mine).catch(say), true);
+      + (mine.some(l => l.own) ? ' Tu ne pourras plus rouvrir ni supprimer celles que tu as créées ici.' : '') + (c.social.active() ? ' Les amis ajoutés depuis ce téléphone seront à redemander.' : ''), 'Ouvrir', () => change(mine).catch(say), true);
   }
   async function change(mine) {
     const old = c.store().uid;
-    if (c.prefs.social?.on) await c.social.wipe();
+    await c.social.wipe(true);
     c.prefs.adopt = mine.map(l => ({ code: l.code, to: l.self || old, name: c.prefs.pseudo || 'Anonyme' }));
     c.prefs.fresh = true;
     c.savePrefs();
@@ -155,6 +155,6 @@ export function accountUI(c) {
     start, sync: quiet, user,
     view: () => { const b = h('div', { class: 'me-box' }); boxes.push(b); draw(b); return b; },
     // Sur l'accueil, seulement tant qu'on n'est pas connecté.
-    teaser: () => api() && !user() && [button(), h('p', { class: 'muted center' }, 'Pour retrouver ton historique sur un autre téléphone.')],
+    teaser: () => api() && !user() && h('button', { class: 'link google', onclick: connect }, c.prefs.lobbies.length ? 'Sauvegarder mon historique avec Google' : 'Retrouver mon historique avec Google'),
   };
 }

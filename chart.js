@@ -1,6 +1,6 @@
 // Courbes d'alcoolémie estimée, une par personne.
 import { h, fill, svg, avatar } from './ui.js';
-import { bacCurve, bodyOf, STEP, ZONES, zoneOf, fmt, fmt1, ep, TIERS, tierOf, DRINKS } from './logic.js';
+import { bacCurve, bodyOf, STEP, ZONES, zoneOf, fmt, fmt1, ep, TIERS, tierOf, DRINKS, hm } from './logic.js';
 import { CATALOG } from './catalog.js';
 
 // Une couleur par personne, dans un ordre fixe. À partir de 12, deux couleurs peuvent se ressembler :
@@ -15,7 +15,6 @@ const bands = {
   ep: TIERS.map((t, i) => ({ from: i ? TIERS[i - 1].max : 0, emoji: t.emoji, name: t.title, color: t.color })),
 };
 export const g2 = n => n.toFixed(2).replace('.', ',');
-const hm = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 const ICONS = new Map([...CATALOG, ...DRINKS].map(d => [d.name, d.icon]));
 const iconOf = x => x.icon || ICONS.get(x.name) || ICONS.get(x.name.replace(/ \([^)]*\)$/, '')) || '🍹';

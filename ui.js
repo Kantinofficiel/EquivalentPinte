@@ -43,7 +43,8 @@ const PATHS = {
 export const icon = name => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: PATHS[name] }));
 
 export const avatar = (m, cls = '') => h('span', { class: 'avatar ' + cls, 'aria-hidden': 'true' },
-  m?.pic ? h('img', { src: m.pic, alt: '' }) : [...(m?.name || '?')][0].toUpperCase());
+  m?.pic ? h('img', { src: m.pic, alt: '', onerror: e => e.target.replaceWith(initial(m)) }) : initial(m));
+const initial = m => [...(m?.name || '?')][0].toUpperCase();
 
 let toastTimer;
 export function toast(text, action) {
@@ -74,9 +75,28 @@ export function sheet(title, ...kids) {
     if (d.contains(t)) { document.body.append(t); try { t.showPopover(); } catch {} }
     d.remove();
   });
+  swipe(d);
   document.body.append(d);
   d.showModal();
   return d;
+}
+
+// Tirer le haut du panneau vers le bas le ferme, comme dans une appli du téléphone.
+function swipe(d) {
+  const top = d.querySelector('.sheet-top');
+  let y0 = null, t0 = 0, y = 0;
+  top.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' || e.target.closest('button')) return; y0 = e.clientY; t0 = e.timeStamp; y = 0; top.setPointerCapture(e.pointerId); d.style.transition = 'none'; });
+  top.addEventListener('pointermove', e => { if (y0 == null) return; y = Math.max(0, e.clientY - y0); d.style.transform = `translateY(${y}px)`; });
+  const end = e => {
+    if (y0 == null) return;
+    const fast = y / Math.max(1, e.timeStamp - t0) > 0.6;
+    y0 = null;
+    if (e.type === 'pointerup' && (y > 110 || (fast && y > 30))) return d.close();
+    d.style.transition = 'transform .18s ease-out';
+    d.style.transform = '';
+  };
+  top.addEventListener('pointerup', end);
+  top.addEventListener('pointercancel', end);
 }
 
 // safe : action réversible, bouton normal au lieu du rouge.

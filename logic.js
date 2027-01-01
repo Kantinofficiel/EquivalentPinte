@@ -70,11 +70,22 @@ export function ranking(members, drinks) {
     .sort((a, b) => b.ep - a.ep || a.name.localeCompare(b.name, 'fr'));
 }
 
-export function when(at, now = Date.now()) {
-  const d = new Date(at);
-  const t = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  return now - at < 20 * 3600e3 ? t : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' ' + t;
+// Formats gardés en mémoire : les recréer à chaque date ralentissait l'affichage.
+const HM = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }), DMON = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
+// Empreinte courte d'une longue chaîne (photo), calculée une seule fois par photo.
+const marks = new Map();
+export function mark(s) {
+  let k = marks.get(s);
+  if (k) return k;
+  let x = 2166136261;
+  for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619);
+  k = s.length + ':' + (x >>> 0).toString(36);
+  if (marks.size > 300) marks.clear();
+  marks.set(s, k);
+  return k;
 }
+export const hm = t => HM.format(t);
+export const when = (at, now = Date.now()) => (now - at < 20 * 3600e3 ? '' : DMON.format(at) + ' ') + HM.format(at);
 
 // ---------- alcoolémie estimée ----------
 

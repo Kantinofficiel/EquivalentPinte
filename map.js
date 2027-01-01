@@ -1,7 +1,7 @@
 // Carte de la soirée : les étapes du groupe et, si on le veut, où chacun se trouve.
 // Étapes et positions sont des messages « on: geo ». La carte ne se charge qu'à l'ouverture.
 import { h, fill, toast, ask, avatar, icon } from './ui.js';
-import { sumEp, fmt1, when, clean } from './logic.js';
+import { sumEp, fmt1, when, clean, mark } from './logic.js';
 
 const KEEP = 3 * 3600e3;
 const okPos = o => Number.isFinite(o?.lat) && Number.isFinite(o?.lng) && Math.abs(o.lat) <= 90 && Math.abs(o.lng) <= 180;
@@ -295,7 +295,7 @@ export function mapUI(c) {
   function redraw(force) {
     if (!visible()) return;
     if (watch && c.closed()) stopLive();
-    const k = JSON.stringify([c.lobby(), c.geo().map(g => [g.id, g.live > Date.now()]), c.drinks().map(d => [d.id, d.at, d.vol, d.abv, d.name]), c.members().map(m => [m.id, m.name, m.links, m.pic?.length]), c.closed(), c.inside(), c.me(), Math.floor(Date.now() / 60e3), !!map]);
+    const k = JSON.stringify([c.lobby(), c.geo().map(g => [g.id, g.live > Date.now()]), c.drinks().map(d => [d.id, d.at, d.vol, d.abv, d.name]), c.members().map(m => [m.id, m.name, m.links, m.pic && mark(m.pic)]), c.closed(), c.inside(), c.me(), Math.floor(Date.now() / 60e3), !!map]);
     if (!force && k === key) return;
     key = k;
     if (map) drawPins();

@@ -3,7 +3,7 @@ import {
   initializeApp, getAuth, onAuthStateChanged, signInAnonymously, GoogleAuthProvider, linkWithPopup, signInWithCredential, signOut, unlink,
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, collection, setDoc, updateDoc, deleteDoc, getDoc, getDocs, getDocFromServer, onSnapshot, writeBatch,
-  query, orderBy, limit, deleteField, waitForPendingWrites, Timestamp, Bytes,
+  query, orderBy, limit, where, deleteField, waitForPendingWrites, Timestamp, Bytes,
 } from './vendor-firebase.js';
 import { newCode, unite } from './logic.js';
 
@@ -136,6 +136,13 @@ export async function open(config, onError, testUid) {
       if (!l.exists()) throw new Error('not-found');
       const members = rows(await getDocs(all(code, 'members'))).map(m => m.pic ? { ...m, pic: toUrl(m.pic) } : m);
       return { closed: !!l.data().end, inside: members.some(m => m.id === uid), members: unite({ members, drinks: [], foods: [], messages: [] }, uid).members };
+    },
+    async member(code, id) { const m = (await getDoc(sub(code, 'members', id))).data(); return m ? { name: m.name, pic: m.pic ? toUrl(m.pic) : undefined } : null; },
+    // Une ancienne soirée, vue par une seule personne : ses verres et repas, et qui était là.
+    async mine(code, id) {
+      const own = k => getDocs(query(all(code, k), where('m', '==', id)));
+      const [d, f, m] = await Promise.all([own('drinks'), own('foods'), getDocs(all(code, 'members'))]);
+      return { drinks: rows(d), foods: rows(f), members: rows(m) };
     },
     async link(code, to, name) {
       const ref = sub(code, 'members', uid);

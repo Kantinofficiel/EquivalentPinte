@@ -595,24 +595,51 @@ body{overflow-wrap:break-word}
 
 /* Profil et amis, en dehors des soirées */
 #social,.me-box,.me-stats{display:grid;gap:14px}
-#social .keys b{font-size:21px}
+.sum{display:block;width:100%;color:inherit;font:inherit;padding:6px 0}
+.sum b,#social .keys b{font-size:21px}
 #social .keys,.me-stats .keys{gap:4px}
-#social .keys{margin-top:4px}
-.me-box .seg button{flex:1 1 auto;padding:0 6px}
+#social .link{justify-self:center;min-height:40px}
 .me-box section{display:grid;gap:10px}
 .me-box h3,.sheet h3{font-size:17px;font-weight:600;overflow-wrap:anywhere}
-.me-stats .card{background:var(--bg)}
-.facts{display:grid}
-.facts li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
-.facts li:first-child{border-top:0}
-.facts b{font-weight:600;text-align:right;overflow-wrap:anywhere}
-.n-badge{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:var(--amb2);color:var(--on);font-size:14px;font-weight:700}
+.me-box .card{background:var(--bg)}
+.wide{width:100%;text-align:left;font-size:19px;color:inherit;min-height:52px}
+.wide svg{width:20px;height:20px;color:var(--mut)}
+.face{display:contents}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.facts li{display:grid;justify-items:center;text-align:center;gap:1px;padding:10px 4px;border-radius:14px;background:var(--card)}
+.facts span{font-size:22px;line-height:1.2}
+.facts b{font-size:20px;font-weight:800;color:var(--amb);font-variant-numeric:tabular-nums}
+.facts small{font-size:13px;color:var(--mut)}
+.plain{display:grid;gap:8px}
+.versus{width:100%;border-collapse:collapse}
+.versus th,.versus td{padding:8px 4px;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.versus tr>:first-child{text-align:left;font-weight:400;color:var(--mut)}
+.versus thead th{font-weight:600;width:28%}
+.versus td{font-weight:700}
+.versus tbody tr{border-top:1px solid var(--line)}
+.tapbars button{display:grid;justify-items:center;align-content:end;gap:4px;flex:1;min-width:0;padding:6px 0;border-radius:10px;color:inherit;font:inherit}
+.picked{display:flex;align-items:center;gap:12px;min-height:44px}
+.picked small{display:block;color:var(--mut)}
+.slim{width:auto;min-height:40px;padding:8px 14px;font-size:15px}
+.duo{padding:0}
+.duo>button{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:10px 0 10px 14px;text-align:left;color:inherit;font:inherit}
+.duo .quick{padding-right:12px;flex:none}
+.n-badge{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 7px;margin-left:6px;border-radius:12px;background:var(--amb2);color:var(--on);font-size:14px;font-weight:700}
 .ask{display:grid;gap:8px}
 .me-box>.link{justify-self:center;min-height:44px}
-.me-box .row .link{flex:1;min-height:44px}
-#toast{pointer-events:none}
-#toast button{pointer-events:auto}
+.me-box .seg button{flex:1 1 auto;padding:0 6px}
 #home{grid-column:span 2}
 .kiss{gap:8px;background:var(--card)}
 .check{display:flex;align-items:center;gap:10px;min-height:44px}
 .check input{width:22px;height:22px;flex:none;accent-color:var(--amb2)}
+/* Ergonomie */
+.sheet-top{touch-action:none;position:relative;padding-top:8px}
+.sheet-top::before{content:'';position:absolute;top:-6px;left:50%;width:40px;height:4px;margin-left:-20px;border-radius:2px;background:#42526e}
+.join{display:flex;gap:10px}
+.join .code-in{flex:1;min-width:0}
+.join .btn{width:auto;padding-inline:20px}
+.msg.next{margin-top:-6px}
+.bub{background:var(--card2);color:inherit;font:inherit;text-align:left;padding:9px 14px;border-radius:18px 18px 18px 5px;overflow-wrap:anywhere;white-space:pre-wrap}
+.msg.me>.bub{background:#6b4405;border-radius:18px 18px 5px 18px}
+#again{margin-bottom:10px}
+#mylog .btn{margin-top:10px}
