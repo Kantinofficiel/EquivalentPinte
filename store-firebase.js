@@ -25,8 +25,9 @@ const signIn = app => new Promise((ok, ko) => {
 });
 
 // onError reçoit les refus qui arrivent après coup (les ajouts partent en arrière-plan).
-export async function open(config, onError, testUid) {
-  const app = initializeApp(config);
+// alias : plusieurs profils dans un même navigateur, pour les essais.
+export async function open(config, onError, testUid, alias) {
+  const app = alias ? initializeApp(config, alias) : initializeApp(config);
   const db = initializeFirestore(app, {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   });
@@ -138,6 +139,8 @@ export async function open(config, onError, testUid) {
       return { closed: !!l.data().end, inside: members.some(m => m.id === uid), members: unite({ members, drinks: [], foods: [], messages: [] }, uid).members };
     },
     async member(code, id) { const m = (await getDoc(sub(code, 'members', id))).data(); return m ? { name: m.name, pic: m.pic ? toUrl(m.pic) : undefined } : null; },
+    // Qui était là, avec les téléphones rattachés à chacun (champ « of »).
+    crew: async code => rows(await getDocs(all(code, 'members'))),
     // Une ancienne soirée, vue par une seule personne : ses verres et repas, et qui était là.
     async mine(code, id) {
       const own = k => getDocs(query(all(code, k), where('m', '==', id)));

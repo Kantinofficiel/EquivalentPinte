@@ -1,7 +1,7 @@
 // Profil en dehors des soirées : mes chiffres, ceux de mes amis, les demandes d'amis.
 // Le pseudo et la photo sont publiés d'office (les gens des soirées les voient déjà). Les chiffres partent au premier ami demandé ou accepté.
 import { h, fill, sheet, toast, ask, avatar, icon, banner } from './ui.js';
-import { fmt1, clean, fold, mark } from './logic.js';
+import { fmt1, clean, fold, mark, unite } from './logic.js';
 
 const nb = (n, one, many) => `${n}\u00a0${n > 1 ? many : one}`;
 const pos = x => (Number.isFinite(x) && x > 0 ? x : 0);
@@ -40,6 +40,8 @@ export function readStats(json) {
   if (!s || typeof s !== 'object' || s.n == null) return null;
   const out = Object.fromEntries(['n', 'ep', 'best', 'bestAt', 'k', 'g', 'v', 'p', 'b', 'w', 'one'].map(k => [k, pos(s[k])]));
   out.fav = clean(typeof s.fav === 'string' ? s.fav : '', 40);
+  // Les autres identifiants de la même personne (ancien navigateur, ancien téléphone).
+  out.ids = (Array.isArray(s.ids) ? s.ids : []).filter(x => typeof x === 'string' && /^[\w-]{1,128}$/.test(x)).slice(0, 8);
   out.days = (Array.isArray(s.days) ? s.days : []).filter(d => Array.isArray(d) && pos(d[0]) && d[0] < 8e15 && Number.isFinite(d[1])).slice(-LAST).map(([t, e, g, p]) => [t, pos(e), ...(Number.isFinite(g) ? [pos(g), pos(p)] : [])]);
   return out;
 }
@@ -99,109 +101,191 @@ export function socialUI(c) {
   const me = () => c.prefs.social ||= {}, api = () => c.store().social, uid = () => c.store().uid;
   // « at » sans « on » : profil supprimé exprès avec une ancienne version.
   const on = () => !(me().off ?? (!!me().at && !me().on)) && !!c.prefs.pseudo;
-  let asks = [], stop = null, off = false, sortBy = 'avg', painters = [], tab = 'stats', typed = '';
-  const faces = new Map(), numbers = new Map();
-  const own = () => statsOf(c.prefs.lobbies);
-  const save = () => c.savePrefs();
+  let asks = [], stop = null, off = false, sortBy = 'avg', painters = [], tab = 'stats', typed = '', book = null;
+  const faces = new Map(), numbers = new Map(), crews = new Map();
+  const save = () => { book = null; c.savePrefs(); };
   const sent = () => (me().sent ||= {}), later = () => (me().later ||= {});
   const why = e => {
     console.warn(e);
     if (denied(e)) { if (!off) { off = true; paint(); } return c.oldRules; }
     return /unavailable|network|offline/.test(String(e?.code || e?.message || e)) ? 'Pas de réseau. Réessaie dès que ça capte.' : 'Ça n’a pas marché. Réessaie.';
   };
-  const paint = () => { painters = painters.filter(([el]) => el.isConnected); painters.forEach(([, f]) => f()); c.changed(); };
+  const paint = () => { book = null; painters = painters.filter(([el]) => el.isConnected); painters.forEach(([, f]) => f()); c.changed(); };
   const live = (el, f) => { painters.push([el, f]); f(); return el; };
 
-  // friend : chacun a dit oui. in : cette personne me demande. out : j'attends sa réponse. later : elle n'a pas encore de profil, ça partira tout seul.
-  const state = u => { const i = asks.some(a => a.id === u), o = u in sent(); return i && o ? 'friend' : i ? 'in' : o ? 'out' : u in later() ? 'later' : 'none'; };
-  const friends = () => asks.filter(a => state(a.id) === 'friend');
-  const waiting = () => asks.filter(a => state(a.id) === 'in');
+  // ---- une personne, plusieurs identifiants ----
+  // Passer du navigateur à l'appli, ou changer de téléphone, donne un nouvel identifiant. La soirée garde l'ancien et y rattache le nouveau.
+  // On retient donc des groupes : demander quelqu'un s'adresse à tout son groupe, et son état est celui du groupe.
+  function groups() {
+    if (book) return book;
+    const g = new Map();
+    const join = list => { const all = new Set(list); for (const i of list) g.get(i)?.forEach(x => all.add(x)); all.forEach(i => g.set(i, all)); };
+    for (const l of c.prefs.lobbies) for (const m of l.mates || []) if (m[2]?.length) join([m[0], ...m[2]]);
+    for (const list of Object.values(me().kin || {})) join(list);
+    return (book = g);
+  }
+  const mineIds = () => new Set([uid(), ...(me().was || []), ...c.prefs.lobbies.map(l => l.self).filter(Boolean)]);
+  const ids = u => [u, ...(groups().get(u) || [])].filter((x, i, a) => a.indexOf(x) === i);
+  const same = (a, b) => a === b || !!groups().get(a)?.has(b);
+  function learn(list) {
+    const all = [...new Set(list)].filter(x => typeof x === 'string').slice(0, 12), mine = mineIds();
+    if (all.length < 2 || all.some(x => mine.has(x)) || all.every(x => same(x, all[0]))) return;
+    (me().kin ||= {})[all[0]] = [...new Set([...(me().kin[all[0]] || []), ...all])].slice(0, 12);
+    save();
+  }
+  // Relit les participants d'une soirée : quelqu'un a pu changer de téléphone depuis.
+  async function crew(l) {
+    if (l.gone || Date.now() - (crews.get(l.code) || 0) < 600e3) return;
+    crews.set(l.code, Date.now());
+    try {
+      const members = await c.store().crew(l.code);
+      if (!members.length) return;
+      const z = unite({ members, drinks: [], foods: [], messages: [] }, uid());
+      if (members.some(m => m.id === uid())) l.self = z.self;
+      l.mates = z.members.filter(m => m.by === m.id && m.id !== uid() && m.id !== (l.self || uid())).slice(0, 30).map(m => (m.links ? [m.id, m.name, m.links] : [m.id, m.name]));
+      save();
+    } catch (e) { crews.delete(l.code); console.warn(e); }
+  }
+  const shared = u => c.prefs.lobbies.filter(l => !l.gone && l.mates?.some(m => same(m[0], u)));
 
-  // Pseudo et photo de quelqu'un : sa carte, sinon sa fiche dans une soirée commune. Gardés cinq minutes.
-  function face(u, code) {
+  const own = () => ({ ...statsOf(c.prefs.lobbies), ids: [...mineIds()].slice(0, 8) });
+
+  // friend : chacun a dit oui. in : cette personne me demande. out : j'attends sa réponse. later : aucun de ses appareils n'a encore de profil.
+  const inbox = u => asks.some(a => a.id === u);
+  function state(u) {
+    const all = ids(u);
+    return all.some(x => inbox(x) && x in sent()) ? 'friend' : all.some(inbox) ? 'in' : all.some(x => x in sent()) ? 'out' : all.some(x => x in later()) ? 'later' : 'none';
+  }
+  const once = list => list.filter((a, i) => list.findIndex(b => same(a.id, b.id)) === i);
+  const friends = () => once(asks.filter(a => a.id in sent()));
+  // Un ami qui a changé de téléphone redemande avec son nouvel identifiant : ça reste une demande à accepter.
+  const waiting = () => once(asks.filter(a => !(a.id in sent())));
+
+  // Pseudo et photo d'un identifiant : sa carte, sinon sa fiche dans une soirée commune. Gardés cinq minutes.
+  function face(u) {
     const k = faces.get(u);
     if (k && Date.now() - k.t < 300e3) return k.p;
     const p = (async () => {
       const card = await api().card(u).catch(e => { if (!denied(e)) throw e; return null; });
-      if (card) return { name: clean(card.name, 20), pic: card.pic, real: true };
-      const where = code || c.prefs.lobbies.find(l => !l.gone && l.mates?.some(m => m[0] === u))?.code;
+      if (card) return { id: u, name: clean(card.name, 20), pic: card.pic, real: true };
+      const where = c.prefs.lobbies.find(l => !l.gone && l.mates?.some(m => m[0] === u || m[2]?.includes(u)))?.code;
       const m = where && await c.store().member(where, u).catch(() => null);
-      return m ? { name: clean(m.name, 20), pic: m.pic, real: false } : null;
+      return m ? { id: u, name: clean(m.name, 20), pic: m.pic, real: false } : null;
     })();
     faces.set(u, { t: Date.now(), p });
     p.then(x => { if (!x?.real) faces.delete(u); }, () => faces.delete(u));
     return p;
   }
+  const facesOf = u => Promise.all(ids(u).filter(x => !mineIds().has(x)).map(x => face(x).then(f => f || { id: x })));
+  // Le visage d'une personne : n'importe lequel de ses appareils qui a une photo.
+  async function look(u) {
+    const all = await facesOf(u), best = all.filter(f => f.name);
+    return best.find(f => f.real && f.pic) || best.find(f => f.pic) || best.find(f => f.real) || best[0] || null;
+  }
   // L'initiale tout de suite, la photo dès qu'elle arrive.
   function pic(u, m, cls) {
     const el = h('span', { class: 'face' }, avatar(m, cls));
-    if (!m?.pic) face(u).then(x => { if (x?.pic) fill(el, avatar({ ...m, pic: x.pic }, cls)); }, () => {});
+    if (!m?.pic) look(u).then(x => { if (x?.pic) fill(el, avatar({ ...m, pic: x.pic }, cls)); }, () => {});
     return el;
   }
-  // Après un passage à Google, la personne a un nouvel identifiant : on essaie ceux qui la suivent.
-  async function find(u, links = []) {
-    const all = [u, ...links, ...c.prefs.lobbies.flatMap(l => l.mates || []).filter(m => m[0] === u).flatMap(m => m[2] || [])];
-    for (const x of new Set(all)) { const f = await face(x); if (f?.real) return { id: x, ...f }; }
-    return null;
+  // Où envoyer une demande : tous ses appareils connus qui ont un profil (real), et ceux qui n'en ont pas encore (miss).
+  async function targets(u) {
+    await Promise.all(shared(u).slice(0, 3).map(crew));
+    const all = await facesOf(u);
+    return { real: all.filter(f => f.real), miss: all.filter(f => !f.real).map(f => f.id) };
   }
+  // Ses chiffres, depuis celui de ses appareils qui a servi en dernier.
   const figures = u => {
-    const k = numbers.get(u);
+    const from = ids(u).filter(x => inbox(x) && x in sent()), key = from.join();
+    const k = numbers.get(key);
     if (k && Date.now() - k.t < 120e3) return k.p;
-    const p = api().stats(u).then(readStats, () => null);
-    numbers.set(u, { t: Date.now(), p });
-    p.then(s => { if (!s) numbers.delete(u); });
+    const last = s => s.days.at(-1)?.[0] || 0;
+    const p = Promise.all(from.map(x => api().stats(x).then(readStats, () => null).then(s => { if (s?.ids.includes(x)) learn(s.ids.filter(y => y === x || !(y in sent()) || fold(sent()[y]) === fold(sent()[x]))); return s; })))
+      .then(all => all.filter(Boolean).sort((a, b) => last(b) - last(a) || b.n - a.n)[0] || null);
+    numbers.set(key, { t: Date.now(), p });
+    p.then(s => { if (!s) numbers.delete(key); });
     return p;
   };
 
   function listen() {
     if (!on() || stop || off) return;
     stop = api().watch(list => {
-      asks = list.filter(a => a.id !== uid());
+      asks = list.filter(a => !mineIds().has(a.id));
       const told = me().seen ||= [], fresh = asks.filter(a => !told.includes(a.id));
       for (const a of fresh) {
-        const yes = state(a.id) === 'friend';
-        banner(pic(a.id, a), yes ? 'Demande acceptée' : 'Demande d’ami', yes ? `${a.name} est dans tes amis.` : `${a.name} veut t’ajouter.`, () => { document.querySelectorAll('dialog[open]').forEach(x => x.close()); person(a.id, a); });
+        const yes = a.id in sent();
+        banner(pic(a.id, a), yes ? 'Demande acceptée' : 'Demande d’ami', yes ? `${a.name} est dans tes amis.` : `${a.name} veut t’ajouter.`, () => { document.querySelectorAll('dialog[open]').forEach(x => x.close()); yes ? person(a.id, a) : open('friends'); });
       }
-      const ids = asks.map(a => a.id);
-      if (fresh.length || ids.length !== told.length) { me().seen = ids; save(); }
+      const now = asks.map(a => a.id);
+      if (fresh.length || now.length !== told.length) { me().seen = now; save(); }
       // L'autre a demandé entre-temps : ma demande en attente devient un oui.
-      for (const a of asks) if (a.id in later()) send(a.id, a.name).catch(() => {});
+      for (const a of asks) if (!(a.id in sent()) && ids(a.id).some(x => x in later())) send(a.id, a.name).then(() => forgetLater(a.id)).catch(() => {});
       paint();
-    }, e => { stop = null; why(e); });
+    }, e => { stop = null; why(e); if (!denied(e)) setTimeout(listen, 15000); });
   }
   // Publie seulement ce qui a changé. Les chiffres restent ici tant qu'on n'a demandé ni accepté personne.
   async function sync() {
     if (!on() || off) return;
     const share = Object.keys(sent()).length > 0;
     const card = { name: c.prefs.pseudo, pic: c.prefs.me?.pic || null }, json = share ? JSON.stringify(own()) : '{}';
-    const key = JSON.stringify([card.name, card.pic ? mark(card.pic) : '', json]);
+    const key = JSON.stringify([uid(), card.name, card.pic ? mark(card.pic) : '', json]);
     if (me().pub === key) return;
     await api().save(card, json);
     me().pub = key;
     save();
   }
+  function forgetLater(u) { for (const x of ids(u)) delete later()[x]; save(); }
   async function send(u, name) {
     // Mes chiffres d'abord : l'autre les trouve dès qu'il devient mon ami.
     const had = u in sent();
     sent()[u] = name;
-    try { await sync(); await api().ask(u, c.prefs.pseudo); } catch (e) { if (!had) delete sent()[u]; throw e; }
+    try {
+      await sync();
+      try { await api().ask(u, c.prefs.pseudo); } catch (e) {
+        // Ma carte a pu disparaître de la base : on la remet, puis on retente une fois.
+        if (!denied(e)) throw e;
+        delete me().pub;
+        await sync();
+        await api().ask(u, c.prefs.pseudo);
+      }
+    } catch (e) { if (!had) delete sent()[u]; throw e; }
     delete later()[u];
-    numbers.delete(u);
+    numbers.clear();
     save();
     paint();
   }
-  // Demandes faites à quelqu'un qui n'avait pas encore de profil.
+  // Envoie à tous ses appareils. Ceux sans profil sont gardés pour plus tard. Rend le nombre d'envois.
+  async function reach(u, name) {
+    const t = await targets(u);
+    for (const f of t.real) if (!(f.id in sent())) await send(f.id, f.name || name);
+    for (const x of ids(u)) delete later()[x];
+    for (const x of t.miss) if (x !== u || !t.real.length) later()[x] = name;
+    save();
+    paint();
+    return t.real.length;
+  }
+  // À l'ouverture : demandes gardées, et demandes sans réponse à quelqu'un qui a changé d'appareil entre-temps.
   async function retry() {
-    for (const [u, name] of Object.entries(later()).slice(0, 15)) {
-      const x = await find(u).catch(() => null);
-      if (x) { if (x.id !== u) delete later()[u]; await send(x.id, x.name || name).catch(() => {}); }
-    }
+    const todo = once(Object.entries({ ...sent(), ...later() }).map(([id, name]) => ({ id, name })).filter(x => ['out', 'later'].includes(state(x.id))));
+    for (const x of todo.slice(0, 15)) await reach(x.id, x.name).catch(e => console.warn(e));
   }
   const quiet = () => { try { listen(); } catch (e) { why(e); } return sync().catch(why); };
-  const start = () => quiet().then(() => { if (on() && !off) retry(); });
+  // L'identifiant a changé (navigateur nettoyé) : les demandes faites sous l'ancien sont à refaire.
+  function moved() {
+    if (me().uid && me().uid !== uid()) {
+      me().was = [...new Set([...(me().was || []), me().uid])].slice(-6);
+      me().later = { ...sent(), ...later() };
+      me().sent = {};
+      me().seen = [];
+      delete me().pub;
+      me().uid = uid();
+      save();
+    } else me().uid = uid();
+  }
+  const start = () => { moved(); return quiet().then(() => { if (on() && !off) return check().then(retry); }); };
 
   async function ready() {
-    if (on()) { if (!me().pub) await sync(); return true; }
+    if (on()) { await sync(); return true; }
     if (!c.prefs.pseudo) { toast('Choisis d’abord ton pseudo.'); c.edit(); return false; }
     Object.assign(me(), { off: false, at: Date.now() });
     delete me().pub;
@@ -209,27 +293,24 @@ export function socialUI(c) {
     listen();
     return true;
   }
-  async function add(u, name, links) {
-    const was = state(u);
+  async function add(u, name, links = []) {
+    learn([u, ...links]);
     try {
       if (!await ready()) return;
-      const x = was === 'in' ? { id: u, name } : await find(u, links);
-      if (!x) {
-        later()[u] = name;
-        save();
-        paint();
-        return toast(`C’est noté. Ta demande partira dès que ${name} rouvrira l’appli.`);
+      const asking = ids(u).filter(x => inbox(x) && !(x in sent()));
+      if (asking.length) {
+        for (const x of asking) await send(x, name);
+        forgetLater(u);
+        return toast(`${name} est dans tes amis.`);
       }
-      await send(x.id, x.name);
-      toast(was === 'in' ? `${x.name} est dans tes amis.` : `Demande envoyée à ${x.name}.`);
+      if (await reach(u, name)) toast(`Demande envoyée à ${name}.`);
+      else toast(`Demande gardée : ${name} n’a pas encore ouvert la nouvelle version.`);
     } catch (e) { toast(denied(e) && !off ? 'Ça n’a pas marché. Réessaie.' : why(e)); }
   }
   async function drop(u, text) {
-    const wait = state(u) === 'later';
-    try { if (!wait) await api().drop(u); } catch (e) { return toast(why(e)); }
-    delete sent()[u];
-    delete later()[u];
-    numbers.delete(u);
+    try { for (const x of ids(u)) if (x in sent() || inbox(x)) await api().drop(x); } catch (e) { return toast(why(e)); }
+    for (const x of ids(u)) { delete sent()[x]; delete later()[x]; }
+    numbers.clear();
     save();
     paint();
     toast(text);
@@ -238,7 +319,13 @@ export function socialUI(c) {
   async function check() {
     const gone = (await Promise.all(Object.keys(sent()).slice(0, 60).map(u => api().asked(u).then(x => (x ? null : u), () => null)))).filter(Boolean);
     if (!gone.length) return;
-    gone.forEach(u => { delete sent()[u]; numbers.delete(u); });
+    // Refusé ou retiré sur un de ses appareils : ça vaut pour tous, sinon la demande repartirait seule.
+    for (const u of gone) for (const x of ids(u)) {
+      if (x in sent() && !gone.includes(x)) await api().drop(x).catch(e => console.warn(e));
+      delete sent()[x];
+      delete later()[x];
+    }
+    numbers.clear();
     save();
     paint();
   }
@@ -252,7 +339,7 @@ export function socialUI(c) {
         const self = l.self || uid(), x = await c.store().mine(l.code, self);
         l.looked = 1;
         if (!x.members.length) continue;
-        l.mates ||= x.members.filter(m => m.by === m.id && !m.of && m.id !== uid() && m.id !== self).slice(0, 30).map(m => { const k = x.members.filter(y => y.of === m.id).map(y => y.id); return k.length ? [m.id, m.name, k] : [m.id, m.name]; });
+        l.mates ||= unite({ members: x.members, drinks: [], foods: [], messages: [] }, uid()).members.filter(m => m.by === m.id && m.id !== uid() && m.id !== self).slice(0, 30).map(m => (m.links ? [m.id, m.name, m.links] : [m.id, m.name]));
         l.d ||= details(self, x.drinks, x.foods.filter(f => f.icon === '🚽'), 0, 0, new Map((l.top || []).map(([, e], i) => [i, e]).concat([[self, l.me]])));
       } catch (e) { console.warn(e); break; }
     }
@@ -262,64 +349,68 @@ export function socialUI(c) {
   }
 
   // Petit bouton au bout d'une ligne : agit tout de suite, sans ouvrir la fiche.
-  function quick(u, m, links) {
-    const st = state(u);
-    return h('span', { class: 'quick' }, st === 'none' ? h('button', { class: 'btn slim', onclick: e => { e.currentTarget.disabled = true; add(u, m.name, links).finally(paint); } }, 'Demander') : st === 'in' ? h('button', { class: 'btn slim', onclick: () => add(u, m.name) }, 'Accepter') : h('small', { class: 'muted' }, st === 'friend' ? 'Ami ✓' : 'Demandé ✓'));
-  }
+  const press = run => e => { const b = e.currentTarget; b.disabled = true; b.textContent = '…'; run().finally(paint); };
+  const quick = (u, m) => h('button', { class: 'btn slim quick', onclick: press(() => add(u, m.name)) }, state(u) === 'in' ? 'Accepter' : 'Demander');
 
-  const buttons = (u, name, links) => {
-    const st = state(u);
-    return st === 'friend' ? h('button', { class: 'link', onclick: () => ask(`Retirer ${name} de tes amis\u00a0?`, 'Vous ne verrez plus vos chiffres. Vous pourrez vous redemander en ami.', 'Retirer', () => drop(u, `${name} n’est plus dans tes amis.`)) }, 'Retirer de mes amis')
-      : st === 'in' ? h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => drop(u, 'Demande refusée.') }, 'Refuser'), h('button', { class: 'btn', onclick: () => add(u, name) }, 'Accepter'))
-      : st === 'out' || st === 'later' ? h('button', { class: 'btn ghost', onclick: () => drop(u, 'Demande annulée.') }, 'Annuler ma demande')
-      : h('button', { class: 'btn', onclick: () => add(u, name, links) }, 'Demander en ami');
-  };
-  const together = u => c.prefs.lobbies.filter(l => l.mates?.some(m => m[0] === u || m[2]?.includes(u))).length;
+  const buttons = (u, name, st = state(u)) => st === 'friend' ? h('button', { class: 'link', onclick: () => ask(`Retirer ${name} de tes amis\u00a0?`, 'Vous ne verrez plus vos chiffres. Vous pourrez vous redemander en ami.', 'Retirer', () => drop(u, `${name} n’est plus dans tes amis.`)) }, 'Retirer de mes amis')
+    : st === 'in' ? h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => drop(u, 'Demande refusée.') }, 'Refuser'), h('button', { class: 'btn', onclick: press(() => add(u, name)) }, 'Accepter'))
+    : st === 'none' ? h('button', { class: 'btn', onclick: press(() => add(u, name)) }, 'Demander en ami')
+    : [st === 'later' && h('button', { class: 'btn', onclick: invite }, 'Lui envoyer mon lien'), h('button', { class: 'btn ghost', onclick: () => drop(u, 'Demande annulée.') }, 'Annuler ma demande')];
+  const together = u => c.prefs.lobbies.filter(l => l.mates?.some(m => same(m[0], u))).length;
+  const met = u => { const n = together(u); return n > 0 && nb(n, 'soirée ensemble', 'soirées ensemble'); };
 
-  function person(u, m = {}) {
-    if (u === uid()) return open();
+  // Sur iPhone, un lien s'ouvre dans Safari et non dans l'appli installée : la demande partirait du mauvais profil.
+  const astray = u => /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone && h('div', { class: 'card' }, h('p', {}, 'Tu as l’appli sur ton écran d’accueil\u00a0? Fais la demande depuis là-bas : copie ce lien, puis Amis, « Ajouter par QR code ou lien », Coller.'),
+    h('button', { class: 'btn ghost', onclick: () => copy(c.url() + '#ami=' + u) }, 'Copier le lien pour l’appli'));
+  const copy = t => navigator.clipboard.writeText(t).then(() => toast('Lien copié.'), () => toast('Copie impossible. Fais scanner le code.'));
+  function person(u, m = {}, byLink) {
+    if (mineIds().has(u)) return open();
+    learn([u, ...(m.links || [])]);
     const box = h('div', { class: 'me-box' }), d = sheet(m.name || 'Profil', box);
-    let id = u, known = null;
+    let known = null;
     const draw = async () => {
-      const st = off ? 'off' : state(id);
+      const st = off ? 'off' : state(u);
       if (box.st === st) return;
       box.st = st;
       if (off) return fill(box, blocked());
       if (!known) fill(box, h('div', { class: 'cover-row' }, avatar(m, 'big'), h('p', { class: 'muted grow' }, 'Ouverture du profil…')));
       let s = null;
       try {
-        known ||= await find(u, m.links) || await face(u) || { name: m.name, pic: m.pic };
-        if (known.id && known.id !== id) { id = known.id; box.st = state(id); }
-        if (state(id) === 'friend') s = await figures(id);
+        if (!known) { await targets(u); known = await look(u) || {}; }
+        if (state(u) === 'friend') s = await figures(u);
       } catch (e) { const t = why(e); if (off) return; box.st = null; return fill(box, h('p', { class: 'note' }, t)); }
-      if (box.st !== state(id)) return draw();
-      const name = known.name || m.name || 'Cette personne', now = state(id), t = together(u);
+      const now = state(u), name = known.name || m.name || 'Cette personne';
+      if (now !== st) { box.st = null; return draw(); }
       d.querySelector('h2').textContent = name;
       fill(box,
         h('div', { class: 'cover-row' }, avatar({ name, pic: known.pic || m.pic }, 'big'), h('p', { class: 'grow' },
-          { friend: 'Vous êtes amis.', in: `${name} te demande en ami.`, out: 'Demande envoyée, en attente de sa réponse.', later: `Ta demande partira dès que ${name} rouvrira l’appli.`, none: 'Vous n’êtes pas encore amis.' }[now],
-          h('small', {}, [t > 0 && nb(t, 'soirée ensemble', 'soirées ensemble'), now !== 'friend' && 'Entre amis, vous voyez vos stats'].filter(Boolean).join(' · ')))),
-        now !== 'friend' && buttons(id, name, m.links),
+          { friend: 'Vous êtes amis.', in: `${name} te demande en ami.`, out: 'Demande envoyée. Dès que c’est accepté, ses stats s’affichent ici.', later: `${name} n’a pas encore ouvert la nouvelle version. Ta demande partira quand ce sera fait.`, none: 'Vous n’êtes pas encore amis.' }[now],
+          h('small', {}, [met(u), now === 'none' && 'Entre amis, vous voyez vos stats'].filter(Boolean).join(' · ')))),
+        now !== 'friend' && [byLink && now === 'none' && astray(u), buttons(u, name, now)],
         now === 'friend' && (s ? statsView(s, { mine: own(), name }) : h('p', { class: 'empty' }, `Les stats de ${name} arrivent quand son appli s’ouvre.`)),
-        now === 'friend' && buttons(id, name));
+        now === 'friend' && buttons(u, name, now));
     };
     live(box, draw);
   }
 
   const url = () => c.url() + '#ami=' + uid();
-  const invite = async () => {
+  async function invite() {
     try { if (!await ready()) return; } catch (e) { return toast(why(e)); }
-    sheet('Ajouter un ami',
+    const inp = h('input', { id: 'ami-url', autocomplete: 'off', spellcheck: 'false', placeholder: 'Colle son lien ici', 'aria-label': 'Lien reçu' });
+    const take = t => { const u = /#ami=([\w-]{1,128})/.exec(t)?.[1]; if (!u) return false; d.close(); person(u); return true; };
+    inp.addEventListener('input', () => take(inp.value));
+    const d = sheet('Ajouter un ami',
       h('p', { class: 'muted' }, 'Fais scanner ou envoie ce lien : il ouvre ton profil avec le bouton pour te demander en ami.'), c.qr(url()),
       h('div', { class: 'row' },
-        h('button', { class: 'btn ghost', onclick: () => navigator.clipboard.writeText(url()).then(() => toast('Lien copié.'), () => toast('Copie impossible. Fais scanner le code.')) }, 'Copier le lien'),
-        navigator.share && h('button', { class: 'btn', onclick: () => navigator.share({ title: 'EP Tracker', text: `Ajoute ${c.prefs.pseudo || 'moi'} en ami`, url: url() }).catch(() => {}) }, 'Envoyer')));
-  };
+        h('button', { class: 'btn ghost', onclick: () => copy(url()) }, 'Copier le lien'),
+        navigator.share && h('button', { class: 'btn', onclick: () => navigator.share({ title: 'EP Tracker', text: `Ajoute ${c.prefs.pseudo || 'moi'} en ami`, url: url() }).catch(() => {}) }, 'Envoyer')),
+      h('h3', {}, 'On t’a envoyé un lien\u00a0?'), h('div', { class: 'join' }, inp, h('button', { class: 'btn ghost', onclick: () => (navigator.clipboard?.readText ? navigator.clipboard.readText().then(t => take(t) || toast('Ce n’est pas un lien d’ami.'), () => inp.focus()) : inp.focus()) }, 'Coller')));
+  }
   // Règles publiées trop anciennes : seule cette partie s'arrête.
   const blocked = () => [h('p', { class: 'note' }, c.oldRules), h('a', { class: 'btn ghost', href: 'regles.html', target: '_blank', rel: 'noopener' }, 'Voir les règles à publier'),
     h('button', { class: 'btn ghost', onclick: () => { off = false; faces.clear(); paint(); start(); } }, 'C’est fait, réessayer')];
 
-  const line = (u, m, small, right) => h('li', {}, h('div', { class: 'item duo' }, h('button', { onclick: () => person(u, m) }, pic(u, m), h('span', { class: 'grow' }, h('b', {}, m.name), small && h('small', {}, small))), right));
+  const line = (u, m, small, right) => h('li', {}, h('div', { class: 'item duo' }, h('button', { onclick: () => person(u, m) }, pic(u, m), h('span', { class: 'grow' }, h('b', {}, m.name), small && h('small', {}, small)), !right && icon('chev')), right));
 
   function friendsView(box) {
     const list = friends(), wait = waiting(), rank = h('div', { class: 'me-box' }), got = new Map();
@@ -340,30 +431,31 @@ export function socialUI(c) {
     const show_ = t => box.closest('dialog')?.show_?.(t);
     if (list.length) {
       drawRank();
-      for (const a of list) Promise.all([face(a.id).catch(() => null), figures(a.id)]).then(([x, s]) => { got.set(a.id, { name: x?.name || a.name, pic: x?.pic, s, none: !s }); if (rank.isConnected) drawRank(); });
+      for (const a of list) Promise.all([look(a.id).catch(() => null), figures(a.id)]).then(([x, s]) => { got.set(a.id, { name: x?.name || a.name, pic: x?.pic, s, none: !s }); if (rank.isConnected) drawRank(); });
     }
 
-    // Les gens croisés en soirée, du plus au moins souvent. Ceux déjà amis sont au-dessus.
-    const met = new Map();
-    for (const l of c.prefs.lobbies) for (const [u, name, links] of l.mates || []) if (u !== uid()) { const k = met.get(u) || { name, links, n: 0 }; k.n++; met.set(u, k); }
-    for (const [u, name] of Object.entries({ ...sent(), ...later() })) if (!met.has(u) && state(u) !== 'friend') met.set(u, { name, n: 0 });
-    const people = [...met].filter(([u]) => !['friend', 'in'].includes(state(u))).sort((a, b) => b[1].n - a[1].n || a[1].name.localeCompare(b[1].name, 'fr'));
-    const q = h('input', { type: 'search', id: 'mate-q', autocomplete: 'off', enterkeyhint: 'search', placeholder: 'Chercher un prénom', 'aria-label': 'Chercher parmi les gens croisés', value: typed }), out = h('ul', { class: 'list' });
+    // Demandes sans réponse : une ligne chacune, avec où ça en est.
+    const mine = mineIds(), out = once(Object.entries({ ...sent(), ...later() }).map(([id, name]) => ({ id, name })).filter(x => ['out', 'later'].includes(state(x.id))));
+    // Les gens croisés en soirée, du plus au moins souvent, une seule fois même s'ils ont changé d'appareil.
+    const people = [];
+    for (const l of c.prefs.lobbies) for (const [id, name] of l.mates || []) if (!ids(id).some(x => mine.has(x)) && state(id) === 'none' && !people.some(p => same(p.id, id))) people.push({ id, name, n: together(id) });
+    people.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'fr'));
+    const q = h('input', { type: 'search', id: 'mate-q', autocomplete: 'off', enterkeyhint: 'search', placeholder: 'Chercher un prénom', 'aria-label': 'Chercher parmi les gens croisés', value: typed }), found = h('ul', { class: 'list' });
     const drawPeople = () => {
-      const w = fold(q.value), hits = people.filter(([, m]) => !w || (' ' + fold(m.name)).includes(' ' + w));
-      fill(out, hits.slice(0, 40).map(([u, m]) => { return line(u, m, m.n > 0 && nb(m.n, 'soirée ensemble', 'soirées ensemble'), quick(u, m, m.links)); }),
-        !hits.length && h('li', { class: 'muted center' }, `Personne pour « ${q.value.trim()} ».`));
+      const w = fold(q.value), hits = people.filter(p => !w || (' ' + fold(p.name)).includes(' ' + w));
+      fill(found, hits.slice(0, 40).map(p => line(p.id, p, met(p.id), quick(p.id, p))), !hits.length && h('li', { class: 'muted center' }, `Personne pour « ${q.value.trim()} ».`));
     };
     q.addEventListener('input', () => { typed = q.value; drawPeople(); });
     if (people.length) drawPeople();
 
     fill(box,
-      wait.length > 0 && h('section', { class: 'card asks' }, h('h3', {}, wait.length > 1 ? 'Demandes reçues' : 'Demande reçue'),
-        wait.map(a => h('div', { class: 'ask' }, h('button', { class: 'item', onclick: () => person(a.id, a) }, pic(a.id, a), h('span', { class: 'grow' }, h('b', {}, a.name), together(a.id) > 0 && h('small', {}, nb(together(a.id), 'soirée ensemble', 'soirées ensemble'))), icon('chev')), buttons(a.id, a.name)))),
+      wait.length > 0 && h('section', { class: 'card asks' }, h('h3', {}, wait.length > 1 ? `${wait.length} demandes reçues` : 'Demande reçue'),
+        wait.map(a => h('div', { class: 'ask' }, h('div', { class: 'cover-row' }, pic(a.id, a), h('p', { class: 'grow' }, h('b', {}, a.name), h('small', {}, state(a.id) === 'friend' ? 'Déjà ton ami, sur un nouvel appareil' : met(a.id) || 'Par ton lien'))), buttons(a.id, a.name, 'in')))),
       list.length > 0 && rank,
-      !list.length && !wait.length && h('p', { class: 'muted' }, 'Entre amis, vous comparez vos stats. Demande quelqu’un ci-dessous, ou fais scanner ton code.'),
-      h('button', { class: 'btn' + (people.length ? ' ghost' : ''), onclick: invite }, 'Ajouter par QR code ou lien'),
-      people.length > 0 && h('section', {}, h('h3', {}, 'Croisés en soirée'), people.length > 6 && h('div', { class: 'searchbox' }, icon('search'), q), out));
+      people.length > 0 && h('section', {}, h('h3', {}, 'Croisés en soirée'), !list.length && !wait.length && h('p', { class: 'muted' }, 'Entre amis, vous comparez vos stats.'), people.length > 6 && h('div', { class: 'searchbox' }, icon('search'), q), found),
+      out.length > 0 && h('section', {}, h('h3', {}, 'En attente'), h('ul', { class: 'list' }, out.map(p => line(p.id, p, state(p.id) === 'later' ? 'Pas encore sur la nouvelle version' : 'N’a pas encore répondu')))),
+      !list.length && !wait.length && !people.length && !out.length && h('p', { class: 'empty' }, 'Les gens de tes soirées apparaîtront ici. En attendant, envoie ton lien à un ami.'),
+      h('button', { class: 'btn' + (people.length || list.length ? ' ghost' : ''), onclick: invite }, 'Ajouter par QR code ou lien'));
   }
 
   // pause : on reviendra (changement de compte), ce n'est pas une suppression voulue.
@@ -409,22 +501,26 @@ export function socialUI(c) {
     d.show_ = id => { tab = id; draw(); d.scrollTo(0, 0); };
     live(box, draw);
     complete(() => { paint(); sync().catch(() => {}); });
-    if (on() && !off) { quiet(); check(); }
+    if (on() && !off) Promise.all(c.prefs.lobbies.filter(l => !l.gone && l.mates).slice(0, 4).map(crew)).then(() => { paint(); return start(); });
   }
 
   // Dans la fiche d'une soirée : demander sans changer d'écran.
   function inParty(u, m) {
+    learn([u, ...(m.links || [])]);
     const el = h('div', { class: 'me-box' });
     return live(el, () => {
       const st = state(u);
-      fill(el, st === 'none' && !off ? h('button', { class: 'btn ghost', onclick: e => { e.currentTarget.disabled = true; add(u, m.name, m.links).finally(paint); } }, 'Demander en ami')
-        : st === 'in' ? h('button', { class: 'btn', onclick: () => add(u, m.name) }, 'Accepter sa demande d’ami')
-        : h('button', { class: 'btn ghost', onclick: () => person(u, m) }, st === 'friend' ? 'Ami ✓ Voir ses stats' : 'Demande d’ami envoyée ✓'));
+      fill(el, st === 'none' && !off ? h('button', { class: 'btn ghost', onclick: press(() => add(u, m.name)) }, 'Demander en ami')
+        : st === 'in' ? h('button', { class: 'btn', onclick: press(() => add(u, m.name)) }, 'Accepter sa demande d’ami')
+        : h('button', { class: 'btn ghost', onclick: () => person(u, m) }, st === 'friend' ? 'Ami ✓ Voir ses stats' : st === 'later' ? 'Demande d’ami gardée ✓' : 'Demande d’ami envoyée ✓'));
     });
   }
 
   return {
     start, sync: quiet, repaint: paint, open, person, wipe, inParty, active: () => on() && asks.length + Object.keys(sent()).length > 0,
+    // Transfert vers un autre appareil : qui redemander là-bas.
+    circle: () => ({ ...later(), ...sent() }),
+    rejoin(list, was) { me().was = [...new Set([...(me().was || []), ...was])].filter(x => x !== uid()).slice(-6); for (const [u, n] of Object.entries(list)) if (!(u in sent()) && !mineIds().has(u)) later()[u] = n; save(); },
     waiting: () => (off ? 0 : waiting().length), friends: () => friends().length,
     summary: () => { const s = own(); return s.n > 0 && tiles(s); },
   };

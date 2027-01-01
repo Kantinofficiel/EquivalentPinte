@@ -1,5 +1,6 @@
 // Connexion Google, facultative : le profil de ce téléphone y est rattaché, et l'historique est sauvegardé en ligne.
 import { h, fill, sheet, toast, ask } from './ui.js';
+import { clean } from './logic.js';
 
 const LISTS = 100, MAX = 600000, EVERY = 5 * 60e3, FAV = 'ep2_fav';
 const same = (a, b) => a.name === b.name && a.vol === b.vol && a.abv === b.abv;
@@ -28,6 +29,25 @@ export function merge(prefs, r, theirs) {
   if (typeof r.pseudo === 'string' && r.pseudo && (theirs || !prefs.pseudo || (r.meAt || 0) > (prefs.meAt || 0))) prefs.pseudo = r.pseudo.slice(0, 20);
   if (isObj(r.me) && (theirs || !prefs.me || (r.meAt || 0) > (prefs.meAt || 0))) { prefs.me = r.me; prefs.meAt = r.meAt; }
   if (isObj(r.social) && (theirs || (r.social.at || 0) > (prefs.social?.at || 0))) prefs.social = { off: !!r.social.off, sent: isObj(r.social.sent) ? r.social.sent : {}, later: isObj(r.social.later) ? r.social.later : {}, at: r.social.at || 0 };
+}
+
+// ---- passer d'un appareil à l'autre sans compte : un texte à copier puis à coller ----
+const TAG = 'EP1.', IDS = /^[\w-]{1,128}$/;
+export function pack(prefs, uid, fav, friends) {
+  const { pseudo, me, meAt, recipes } = prefs;
+  const lobbies = prefs.lobbies.filter(l => !l.gone).map(({ logo, top, mates, looked, ...l }) => l);
+  const bytes = new TextEncoder().encode(JSON.stringify({ v: 1, uid, was: prefs.social?.was || [], pseudo, me, meAt, recipes: recipes || [], fav, friends, lobbies }));
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return TAG + btoa(s);
+}
+export function unpack(text) {
+  const m = /EP1\.([A-Za-z0-9+/=\s]+)/.exec(text || '');
+  if (!m) return null;
+  try {
+    const r = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/\s/g, '')), x => x.charCodeAt(0))));
+    return isObj(r) && IDS.test(r.uid) && Array.isArray(r.lobbies) ? r : null;
+  } catch { return null; }
 }
 
 // c : store(), prefs, savePrefs(), social, redraw(), recover(), quit(), wipe()
@@ -77,15 +97,21 @@ export function accountUI(c) {
   // Après un changement d'identité : les soirées faites ici suivent la même personne.
   async function adopt() {
     const uid = c.store().uid, left = [];
-    for (const x of c.prefs.adopt || []) {
-      if (x.to === uid) continue;
-      try { await c.store().link(x.code, x.to, x.name); } catch (e) { if (!/not-found|permission-denied/.test(String(e?.code || e?.message || e))) left.push(x); }
-    }
+    const todo = (c.prefs.adopt || []).filter(x => x.to !== uid);
+    let done = 0;
+    for (let i = 0; i < todo.length; i += 5) await Promise.all(todo.slice(i, i + 5).map(async x => {
+      try { await c.store().link(x.code, x.to, x.name); done++; } catch (e) { if (!/not-found|permission-denied/.test(String(e?.code || e?.message || e))) left.push(x); }
+    }));
     if (left.length) c.prefs.adopt = left; else delete c.prefs.adopt;
     c.savePrefs();
+    return { done, left: left.length };
   }
   async function start() {
-    if (!user()) { if (c.prefs.adopt) { delete c.prefs.adopt; delete c.prefs.fresh; c.savePrefs(); } return; }
+    if (!user()) {
+      // Connexion Google interrompue : rien à reprendre. Transfert coupé par le réseau : on termine.
+      if (c.prefs.fresh) { delete c.prefs.adopt; delete c.prefs.fresh; c.savePrefs(); } else if (c.prefs.adopt) await adopt();
+      return;
+    }
     const fresh = !!c.prefs.fresh;
     try {
       await sync();
@@ -142,19 +168,58 @@ export function accountUI(c) {
     toast('Sauvegarde supprimée.');
   });
 
+  // Reprend ici ce qui a été copié ailleurs. Rend le nombre de soirées, ou null si le texte n'est pas bon.
+  async function bring(text) {
+    const r = unpack(text), uid = c.store().uid;
+    if (!r) return null;
+    if (r.uid === uid) { toast('C’est déjà le profil de cet appareil.'); return null; }
+    const before = new Map(c.prefs.lobbies.map(l => [l.code, l])), name = clean(typeof r.pseudo === 'string' ? r.pseudo : '', 20) || c.prefs.pseudo || 'Anonyme';
+    merge(c.prefs, { ...r, social: null }, !c.prefs.pseudo || !before.size);
+    const list = [];
+    for (const l of r.lobbies) {
+      const here = c.prefs.lobbies.find(x => x.code === l?.code);
+      if (!here) continue;
+      const to = IDS.test(l.self || '') ? l.self : r.uid, was = before.get(l.code);
+      if (to === uid) continue;
+      here.self = to;
+      here.own = !!was?.own;
+      if (was && l.me > was.me) Object.assign(here, { me: l.me, d: l.d || was.d });
+      list.push({ code: l.code, to, name });
+    }
+    if (Array.isArray(r.fav)) try { localStorage.setItem(FAV, JSON.stringify([...new Set([...fav(), ...r.fav.filter(x => typeof x === 'string')])])); } catch {}
+    const friends = Object.fromEntries(Object.entries(isObj(r.friends) ? r.friends : {}).filter(([k, v]) => IDS.test(k) && typeof v === 'string').slice(0, 60).map(([k, v]) => [k, clean(v, 20)]));
+    c.social.rejoin(friends, [r.uid, ...(Array.isArray(r.was) ? r.was : [])].filter(x => IDS.test(x)));
+    c.prefs.adopt = [...(c.prefs.adopt || []), ...list];
+    c.savePrefs();
+    const { left } = await adopt();
+    return { n: list.length, left, friends: Object.keys(friends).length };
+  }
+  function copySheet() {
+    const text = pack(c.prefs, c.store().uid, fav(), c.social.circle()), host = c.prefs.lobbies.filter(l => l.own && !l.end && !l.gone);
+    const box = h('textarea', { class: 'copybox', readonly: true, rows: 3, 'aria-label': 'Profil à copier', value: text });
+    sheet('Passer sur un autre appareil',
+      h('p', {}, 'Pour l’appli installée, un autre navigateur ou un nouveau téléphone.'),
+      h('ol', { class: 'steps' }, h('li', {}, 'Copie ton profil ici.'), h('li', {}, 'Ouvre l’appli là-bas, puis « J’ai déjà un profil » sur l’accueil.'), h('li', {}, 'Colle.')),
+      h('button', { class: 'btn', onclick: () => navigator.clipboard.writeText(text).then(() => toast('Profil copié. Colle-le dans l’autre appli.'), () => { box.hidden = false; box.focus(); box.select(); toast('Sélectionne le texte et copie-le.'); }) }, 'Copier mon profil'),
+      navigator.share && h('button', { class: 'btn ghost', onclick: () => navigator.share({ text }).catch(() => {}) }, 'Me l’envoyer'), box,
+      host.length > 0 && h('p', { class: 'note' }, `« ${host[0].name} » est encore ouverte : clos-la depuis ici, car le rôle d’hôte reste sur cet appareil.`),
+      h('p', { class: 'muted' }, 'Ne l’envoie qu’à toi : avec ce texte, on peut reprendre ton profil.'));
+  }
+
   const button = () => h('button', { class: 'btn ghost google', onclick: connect }, 'Continuer avec Google');
   function draw(box) {
     const u = user();
     fill(box, u ? [h('p', {}, 'Connecté', u.email && ` avec ${u.email}`, '. Ton historique est sauvegardé.'),
-      h('button', { class: 'btn ghost', onclick: c.recover }, 'Récupérer un ancien profil'),
+      h('button', { class: 'btn ghost', onclick: copySheet }, 'Passer sur un autre appareil'), h('button', { class: 'btn ghost', onclick: c.recover }, 'Récupérer un ancien profil'),
       h('div', { class: 'row' }, h('button', { class: 'link', onclick: leave }, 'Se déconnecter'), h('button', { class: 'link', onclick: forget }, 'Supprimer la sauvegarde'))]
       : [h('p', {}, api() ? 'Connecte-toi pour garder ton historique et le retrouver sur un autre téléphone. Ton adresse Google n’est montrée à personne.' : 'Ton historique reste dans ce navigateur.'), api() && button(),
-        h('button', { class: 'btn ghost', onclick: c.recover }, 'Récupérer un ancien profil')]);
+        h('button', { class: 'btn ghost', onclick: copySheet }, 'Passer sur un autre appareil'), h('button', { class: 'btn ghost', onclick: c.recover }, 'Récupérer un ancien profil')]);
   }
   return {
     start, sync: quiet, user,
     view: () => { const b = h('div', { class: 'me-box' }); boxes.push(b); draw(b); return b; },
     // Sur l'accueil, seulement tant qu'on n'est pas connecté.
-    teaser: () => api() && !user() && h('button', { class: 'link google', onclick: connect }, c.prefs.lobbies.length ? 'Sauvegarder mon historique avec Google' : 'Retrouver mon historique avec Google'),
+    bring, button: () => api() && !user() && button(),
+    teaser: () => !c.prefs.lobbies.length ? h('button', { class: 'btn ghost', onclick: c.recover }, 'J’ai déjà un profil') : api() && !user() && h('button', { class: 'link google', onclick: connect }, 'Sauvegarder mon historique avec Google'),
   };
 }

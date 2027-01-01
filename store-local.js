@@ -54,6 +54,7 @@ export async function open() {
     },
     async link(code, to, name) { edit(code, l => { l.members[uid] = { ...(l.members[uid] || { name, by: uid, at: Date.now() }), of: to }; }); },
     async member(code, id) { const m = read()[code]?.members[id]; return m ? { name: m.name, pic: m.pic } : null; },
+    async crew(code) { return list(read()[code]?.members); },
     async mine(code, id) { const l = read()[code] || {}; return { drinks: list(l.drinks).filter(d => d.m === id), foods: list(l.foods).filter(f => f.m === id), members: list(l.members) }; },
     unlink(code, id) { edit(code, l => { delete l.members[id].of; }); },
     watch(code, cb) {

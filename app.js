@@ -13,7 +13,10 @@ import { socialUI, details } from './social.js';
 import { accountUI } from './account.js';
 import qrcode from './vendor-qrcode.js';
 
-const PREFS = 'ep2_prefs';
+// ?moi=2 : un deuxième profil dans le même navigateur, pour tester à plusieurs sur la vraie base.
+const ALIAS = (new URLSearchParams(location.search).get('moi') || '').replace(/\W/g, '').slice(0, 8);
+const PREFS = 'ep2_prefs' + (ALIAS && '_' + ALIAS);
+const BASE = location.href.split(/[?#]/)[0];
 let prefs = { pseudo: '', lobbies: [], recipes: null, seen: {}, me: null };
 try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem(PREFS)) }; } catch {}
 const savePrefs = () => {
@@ -97,7 +100,7 @@ const PEE = '🚽', PUKE = '🤮';
 let store;
 let code = null, data = null, stopWatch = null, tab = 'drink', active = null, focus = null, span = null, only = [], metric = 'bac', peeLog = null, chatView = 'all';
 
-const invite = () => (window.EP_PREVIEW || location.href.split('#')[0]) + '#' + code;
+const invite = () => (window.EP_PREVIEW || BASE) + '#' + code;
 // push : entrer dans une soirée depuis l'accueil, pour que le retour du téléphone y ramène.
 const setHash = (c, push) => { try { history[push ? 'pushState' : 'replaceState'](push ? { party: c } : null, '', location.href.split('#')[0] + (c ? '#' + c : '')); } catch {} };
 // Évite de redessiner un écran dont les données n'ont pas bougé.
@@ -273,7 +276,7 @@ function home(prefill = '') {
 
 // Mes chiffres et mes amis, en dehors des soirées.
 const social = socialUI({
-  store: () => store, prefs, savePrefs, url: () => window.EP_PREVIEW || location.href.split('#')[0], qr: qrOf,
+  store: () => store, prefs, savePrefs, url: () => window.EP_PREVIEW || BASE, qr: qrOf,
   account: () => account.view(), edit: () => profileSheet(), open: c => { closeAll(); enter(c); },
   oldRules: 'Les amis demandent de publier la nouvelle version des règles Firebase. Tes stats et tes soirées marchent sans.',
   changed: () => { const el = $('social'); if (el) drawSocial(el); },
@@ -1577,22 +1580,43 @@ function kissSheet() {
 // Un profil fait sur un autre téléphone : le code d'une de ses soirées suffit pour la reprendre.
 function recoverSheet() {
   const inp = h('input', { id: 're-code', class: 'code-in', maxlength: 7, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'ABC234' });
-  const list = h('div', { class: 'me-box' }), go = h('button', { class: 'btn' }, 'Chercher');
-  sheet('Récupérer un ancien profil',
-    h('p', {}, h('b', {}, 'Tu as encore l’ancien téléphone\u00a0? '), 'Ouvre l’appli dessus et connecte-toi avec le même compte Google : tout son historique s’ajoute au tien.'),
-    h('p', {}, h('b', {}, 'Tu ne l’as plus\u00a0? '), 'Entre le code de chaque soirée, un ami la trouvera dans son historique. Puis touche ton nom.'),
-    h('form', { onsubmit: async e => {
+  const list = h('div', { class: 'me-box' }), go = h('button', { class: 'btn ghost' }, 'Chercher');
+  const paste = h('textarea', { id: 're-paste', class: 'copybox', rows: 2, autocomplete: 'off', spellcheck: 'false', placeholder: 'Ou colle-le ici', 'aria-label': 'Profil copié' });
+  const bring = async text => {
+    if (!text.includes('EP1.')) return toast('Ce n’est pas un profil copié. Refais « Copier mon profil » sur l’autre appareil.');
+    b.disabled = true;
+    b.textContent = 'Récupération…';
+    try {
+      const x = await account.bring(text);
+      if (x) {
+        closeAll();
+        code ? refresh() : home();
+        await social.start();
+        toast(`${x.n} soirée${x.n > 1 ? 's' : ''} récupérée${x.n > 1 ? 's' : ''}` + (x.friends ? `, et ${x.friends > 1 ? x.friends + ' amis redemandés' : 'ton ami redemandé'}.` : '.') + (x.left ? ' La suite arrive avec le réseau.' : ''));
+      } else if (!document.querySelector('#toast.on')) toast('Ce profil ne se lit pas en entier. Recopie-le.');
+    } catch (e) { onError(e); }
+    b.disabled = false;
+    b.textContent = 'Coller mon profil';
+  };
+  const b = h('button', { type: 'button', class: 'btn', onclick: () => (navigator.clipboard?.readText ? navigator.clipboard.readText().then(bring, () => { toast('Colle-le dans le champ juste en dessous.'); paste.focus(); }) : paste.focus()) }, 'Coller mon profil');
+  paste.addEventListener('input', () => { if (/EP1\..{40}/.test(paste.value)) bring(paste.value); });
+  const google = account.button();
+  sheet('J’ai déjà un profil',
+    h('section', { class: 'card' }, h('h3', {}, 'Depuis le navigateur ou ton ancien téléphone'),
+      h('p', { class: 'muted' }, 'Là-bas : Mes stats, Compte, « Passer sur un autre appareil », Copier. Puis reviens ici.'), b, paste),
+    google && h('section', { class: 'card' }, h('h3', {}, 'Avec Google'), h('p', { class: 'muted' }, 'Si tu t’étais connecté avec Google sur l’autre appareil.'), google),
+    h('form', { class: 'card', onsubmit: async e => {
       e.preventDefault();
       const c = readCode(inp.value);
       if (!c) { toast('Le code fait 6 lettres et chiffres.'); return inp.focus(); }
       go.disabled = true;
       try {
         const { members, inside } = await store.peek(c);
-        fill(list, inside ? [h('p', { class: 'note' }, 'Cette soirée est déjà dans ton profil.'), h('button', { class: 'btn ghost', onclick: () => { closeAll(); enter(c); } }, 'L’ouvrir')]
+        fill(list, inside ? [h('p', { class: 'note' }, 'Cette soirée est déjà dans ton profil.'), h('button', { type: 'button', class: 'btn ghost', onclick: () => { closeAll(); enter(c); } }, 'L’ouvrir')]
           : [h('h3', {}, 'Qui es-tu\u00a0?'), people(members, m => take(c, m).then(closeAll).catch(onLink))]);
       } catch (err) { fill(list); onError(err); }
       go.disabled = false;
-    } }, h('label', { for: 're-code' }, 'Code de la soirée'), inp, go), list);
+    } }, h('h3', {}, 'Je n’ai plus l’autre appareil'), h('label', { for: 're-code' }, 'Code d’une soirée où tu étais, soirée par soirée'), h('div', { class: 'join' }, inp, go), list));
 }
 const closeAll = () => document.querySelectorAll('dialog[open]').forEach(x => x.close());
 
@@ -1872,7 +1896,7 @@ addEventListener('offline', net);
 async function start() {
   try {
     store = firebaseConfig
-      ? await (await import('./store-firebase.js')).open(firebaseConfig, onError)
+      ? await (await import('./store-firebase.js')).open(firebaseConfig, onError, null, ALIAS)
       : await (await import('./store-local.js')).open();
   } catch (e) {
     console.error(e);
@@ -1893,7 +1917,7 @@ function route() {
   if (friend) {
     setHash(code || '');
     if (!code) home();
-    return social.person(friend);
+    return social.person(friend, {}, true);
   }
   const c = readCode(location.hash.slice(1));
   if (c && c === code) return;
