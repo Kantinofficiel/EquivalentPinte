@@ -650,3 +650,4 @@ body{overflow-wrap:break-word}
 .duo .item,.duo>button:first-child{padding-right:12px}
 .join .btn{white-space:nowrap;padding-inline:16px}
 .grid>.btn[aria-pressed=true]{outline:2px solid var(--amb)}
+.ic.lang{font:inherit;font-size:14px;font-weight:700;color:var(--amb)}

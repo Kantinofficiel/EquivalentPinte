@@ -2,18 +2,19 @@
 // Pour les cocktails : nom ; degré du mélange ; volume (cl) ; mots en plus.
 // Les degrés sont ceux des versions les plus courantes : l'appli permet de les corriger à la saisie.
 import { fold } from './logic.js';
+import { T, dn, lang } from './i18n.js';
 
 export const CATS = {
-  beer: { label: 'Bières', icon: '🍺', vols: [['Galopin', 12.5], ['Demi', 25], ['Canette / bouteille', 33], ['Pinte', 50], ['Bouteille', 75]] },
-  cider: { label: 'Cidres et prémix', icon: '🍏', vols: [['Bolée', 20], ['Canette / bouteille', 33], ['Pinte', 50]] },
-  wine: { label: 'Vins', icon: '🍷', vols: [['Petit verre', 10], ['Verre', 12.5], ['Grand verre', 18], ['Pichet', 50], ['Bouteille', 75]] },
-  bubbly: { label: 'Bulles', icon: '🥂', vols: [['Flûte', 12.5], ['Verre généreux', 15], ['Bouteille', 75]] },
-  aperitif: { label: 'Apéritifs', icon: '🍸', vols: [['Petit verre', 5], ['Verre', 7], ['Grand verre', 10]] },
-  anise: { label: 'Anisés', icon: '🌿', vols: [['Dose', 2], ['Double', 4]] },
-  spirit: { label: 'Alcools forts', icon: '🥃', vols: [['Shot', 3], ['Verre', 4], ['Double', 6]] },
-  liqueur: { label: 'Liqueurs', icon: '🍒', vols: [['Shot', 3], ['Verre', 4], ['Grand verre', 6]] },
-  cocktail: { label: 'Cocktails', icon: '🍹' },
-  zero: { label: 'Sans alcool', icon: '💧', vols: [['Verre', 25], ['Canette', 33], ['Pinte', 50]] },
+  beer: { label: T('Bières'), icon: '🍺', vols: [['Galopin', 12.5], ['Demi', 25], ['Canette / bouteille', 33], ['Pinte', 50], ['Bouteille', 75]] },
+  cider: { label: T('Cidres et prémix'), icon: '🍏', vols: [['Bolée', 20], ['Canette / bouteille', 33], ['Pinte', 50]] },
+  wine: { label: T('Vins'), icon: '🍷', vols: [['Petit verre', 10], ['Verre', 12.5], ['Grand verre', 18], ['Pichet', 50], ['Bouteille', 75]] },
+  bubbly: { label: T('Bulles'), icon: '🥂', vols: [['Flûte', 12.5], ['Verre généreux', 15], ['Bouteille', 75]] },
+  aperitif: { label: T('Apéritifs'), icon: '🍸', vols: [['Petit verre', 5], ['Verre', 7], ['Grand verre', 10]] },
+  anise: { label: T('Anisés'), icon: '🌿', vols: [['Dose', 2], ['Double', 4]] },
+  spirit: { label: T('Alcools forts'), icon: '🥃', vols: [['Shot', 3], ['Verre', 4], ['Double', 6]] },
+  liqueur: { label: T('Liqueurs'), icon: '🍒', vols: [['Shot', 3], ['Verre', 4], ['Grand verre', 6]] },
+  cocktail: { label: T('Cocktails'), icon: '🍹' },
+  zero: { label: T('Sans alcool'), icon: '💧', vols: [['Verre', 25], ['Canette', 33], ['Pinte', 50]] },
 };
 
 const RAW = {
@@ -549,7 +550,7 @@ export const CATALOG = Object.entries(RAW).flatMap(([cat, txt]) => txt.split('\n
   return {
     cat, name, abv: Number(abv), icon: CATS[cat].icon,
     vols: vol ? [['Verre', vol], ['Grand verre', Math.round(vol * 1.5)]] : CATS[cat].vols,
-    key: fold(name), extra: fold((rest[0] || '') + ' ' + label),
+    key: fold(name), extra: fold((rest[0] || '') + ' ' + label + ' ' + (lang === 'en' ? dn(name) : '')),
   };
 }));
 

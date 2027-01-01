@@ -1,6 +1,7 @@
 // Connexion Google, facultative : le profil de ce téléphone y est rattaché, et l'historique est sauvegardé en ligne.
 import { h, fill, sheet, toast, ask } from './ui.js';
 import { clean } from './logic.js';
+import { T, many } from './i18n.js';
 
 const LISTS = 100, MAX = 600000, EVERY = 5 * 60e3, FAV = 'ep2_fav';
 const same = (a, b) => a.name === b.name && a.vol === b.vol && a.abv === b.abv;
@@ -60,11 +61,11 @@ export function accountUI(c) {
     console.warn(e);
     const m = String(e?.code || e?.message || e);
     if (/closed-by-user|cancelled-popup|user-cancelled/.test(m)) return null;
-    if (/operation-not-allowed|configuration-not-found|unauthorized-domain/.test(m)) return 'La connexion Google n’est pas encore activée pour cette appli.';
-    if (/popup-blocked|operation-not-supported|web-storage/.test(m)) return 'La fenêtre Google n’a pas pu s’ouvrir. Autorise les pop-ups, ou ouvre l’appli dans Safari ou Chrome.';
-    if (m.includes('permission-denied')) return 'La sauvegarde demande de publier la nouvelle version des règles Firebase.';
-    if (/unavailable|network|offline/.test(m)) return 'Pas de réseau. Réessaie dès que ça capte.';
-    return 'La connexion n’a pas marché. Réessaie.';
+    if (/operation-not-allowed|configuration-not-found|unauthorized-domain/.test(m)) return T('La connexion Google n’est pas encore activée pour cette appli.');
+    if (/popup-blocked|operation-not-supported|web-storage/.test(m)) return T('La fenêtre Google n’a pas pu s’ouvrir. Autorise les pop-ups, ou ouvre l’appli dans Safari ou Chrome.');
+    if (m.includes('permission-denied')) return T('La sauvegarde demande de publier la nouvelle version des règles Firebase.');
+    if (/unavailable|network|offline/.test(m)) return T('Pas de réseau. Réessaie dès que ça capte.');
+    return T('La connexion n’a pas marché. Réessaie.');
   };
   const say = e => { const t = why(e); if (t) toast(t); };
   const paint = () => { boxes = boxes.filter(b => b.isConnected); boxes.forEach(draw); };
@@ -117,7 +118,7 @@ export function accountUI(c) {
       await sync();
     } catch (e) { if (fresh) say(e); else console.warn(e); }
     if (c.prefs.adopt) await adopt();
-    if (fresh && !c.prefs.fresh) toast(c.prefs.lobbies.length ? 'Te revoilà. Ton historique est là.' : 'Te voilà connecté.');
+    if (fresh && !c.prefs.fresh) toast(c.prefs.lobbies.length ? T('Te revoilà. Ton historique est là.') : T('Te voilà connecté.'));
   }
 
   async function connect(e) {
@@ -129,7 +130,7 @@ export function accountUI(c) {
       if (r === 'linked') {
         paint();
         c.redraw();
-        try { await sync(); toast('Connecté. Ton historique est sauvegardé.'); } catch (err) { say(err); }
+        try { await sync(); toast(T('Connecté. Ton historique est sauvegardé.')); } catch (err) { say(err); }
       } else await other();
     } catch (err) { say(err); }
     b.disabled = false;
@@ -137,15 +138,15 @@ export function accountUI(c) {
   // Ce compte Google a déjà un profil, fait sur un autre téléphone.
   async function other() {
     const mine = c.prefs.lobbies.filter(l => !l.gone), host = mine.find(l => l.own && !l.end);
-    if (host) return void sheet('Clos d’abord ta soirée', h('p', {}, `Ce compte Google a déjà un profil. En l’ouvrant ici, tu ne serais plus l’hôte de « ${host.name} », encore ouverte. Clos-la, puis reconnecte-toi.`));
+    if (host) return void sheet(T('Clos d’abord ta soirée'), h('p', {}, T`Ce compte Google a déjà un profil. En l’ouvrant ici, tu ne serais plus l’hôte de « ${host.name} », encore ouverte. Clos-la, puis reconnecte-toi.`));
     if (!mine.length && !c.social.active()) return change([]);
-    ask('Ouvrir ton profil Google\u00a0?', `Ce compte a déjà un profil. ${mine.length > 1 ? `Les ${mine.length} soirées de ce téléphone s’y ajoutent.` : mine.length ? 'La soirée de ce téléphone s’y ajoute.' : ''}`
-      + (mine.some(l => l.own) ? ' Tu ne pourras plus rouvrir ni supprimer celles que tu as créées ici.' : '') + (c.social.active() ? ' Les amis ajoutés depuis ce téléphone seront à redemander.' : ''), 'Ouvrir', () => change(mine).catch(say), true);
+    ask(T('Ouvrir ton profil Google\u00a0?'), T`Ce compte a déjà un profil. ${many(mine.length) ? T`Les ${mine.length} soirées de ce téléphone s’y ajoutent.` : mine.length ? T('La soirée de ce téléphone s’y ajoute.') : ''}`
+      + (mine.some(l => l.own) ? T(' Tu ne pourras plus rouvrir ni supprimer celles que tu as créées ici.') : '') + (c.social.active() ? T(' Les amis ajoutés depuis ce téléphone seront à redemander.') : ''), T('Ouvrir'), () => change(mine).catch(say), true);
   }
   async function change(mine) {
     const old = c.store().uid;
     await c.social.wipe(true);
-    c.prefs.adopt = mine.map(l => ({ code: l.code, to: l.self || old, name: c.prefs.pseudo || 'Anonyme' }));
+    c.prefs.adopt = mine.map(l => ({ code: l.code, to: l.self || old, name: c.prefs.pseudo || T('Anonyme') }));
     c.prefs.fresh = true;
     c.savePrefs();
     try { await api().change(); } catch (e) { delete c.prefs.adopt; delete c.prefs.fresh; c.savePrefs(); throw e; }
@@ -154,26 +155,26 @@ export function accountUI(c) {
     c.savePrefs();
     location.reload();
   }
-  const leave = () => ask('Se déconnecter\u00a0?', 'Ton historique reste dans ton compte Google. Ce téléphone repart de zéro, et tu retrouves tout en te reconnectant.', 'Se déconnecter', async () => {
+  const leave = () => ask(T('Se déconnecter\u00a0?'), T('Ton historique reste dans ton compte Google. Ce téléphone repart de zéro, et tu retrouves tout en te reconnectant.'), T('Se déconnecter'), async () => {
     try { await sync(); await api().leave(); } catch (e) { return say(e); }
     c.quit();
     c.wipe();
     location.reload();
   }, true);
-  const forget = () => ask('Supprimer la sauvegarde\u00a0?', 'La copie en ligne est effacée et Google est détaché. Ton historique reste sur ce téléphone seulement.', 'Supprimer', async () => {
+  const forget = () => ask(T('Supprimer la sauvegarde\u00a0?'), T('La copie en ligne est effacée et Google est détaché. Ton historique reste sur ce téléphone seulement.'), T('Supprimer'), async () => {
     try { await api().forget(); } catch (e) { return say(e); }
     last = '';
     paint();
     c.redraw();
-    toast('Sauvegarde supprimée.');
+    toast(T('Sauvegarde supprimée.'));
   });
 
   // Reprend ici ce qui a été copié ailleurs. Rend le nombre de soirées, ou null si le texte n'est pas bon.
   async function bring(text) {
     const r = unpack(text), uid = c.store().uid;
     if (!r) return null;
-    if (r.uid === uid) { toast('C’est déjà le profil de cet appareil.'); return null; }
-    const before = new Map(c.prefs.lobbies.map(l => [l.code, l])), name = clean(typeof r.pseudo === 'string' ? r.pseudo : '', 20) || c.prefs.pseudo || 'Anonyme';
+    if (r.uid === uid) { toast(T('C’est déjà le profil de cet appareil.')); return null; }
+    const before = new Map(c.prefs.lobbies.map(l => [l.code, l])), name = clean(typeof r.pseudo === 'string' ? r.pseudo : '', 20) || c.prefs.pseudo || T('Anonyme');
     merge(c.prefs, { ...r, social: null }, !c.prefs.pseudo || !before.size);
     const list = [];
     for (const l of r.lobbies) {
@@ -196,30 +197,30 @@ export function accountUI(c) {
   }
   function copySheet() {
     const text = pack(c.prefs, c.store().uid, fav(), c.social.circle()), host = c.prefs.lobbies.filter(l => l.own && !l.end && !l.gone);
-    const box = h('textarea', { class: 'copybox', readonly: true, rows: 3, 'aria-label': 'Profil à copier', value: text });
-    sheet('Passer sur un autre appareil',
-      h('p', {}, 'Pour l’appli installée, un autre navigateur ou un nouveau téléphone.'),
-      h('ol', { class: 'steps' }, h('li', {}, 'Copie ton profil ici.'), h('li', {}, 'Ouvre l’appli là-bas, puis « J’ai déjà un profil » sur l’accueil.'), h('li', {}, 'Colle.')),
-      h('button', { class: 'btn', onclick: () => navigator.clipboard.writeText(text).then(() => toast('Profil copié. Colle-le dans l’autre appli.'), () => { box.hidden = false; box.focus(); box.select(); toast('Sélectionne le texte et copie-le.'); }) }, 'Copier mon profil'),
-      navigator.share && h('button', { class: 'btn ghost', onclick: () => navigator.share({ text }).catch(() => {}) }, 'Me l’envoyer'), box,
-      host.length > 0 && h('p', { class: 'note' }, `« ${host[0].name} » est encore ouverte : clos-la depuis ici, car le rôle d’hôte reste sur cet appareil.`),
-      h('p', { class: 'muted' }, 'Ne l’envoie qu’à toi : avec ce texte, on peut reprendre ton profil.'));
+    const box = h('textarea', { class: 'copybox', readonly: true, rows: 3, 'aria-label': T('Profil à copier'), value: text });
+    sheet(T('Passer sur un autre appareil'),
+      h('p', {}, T('Pour l’appli installée, un autre navigateur ou un nouveau téléphone.')),
+      h('ol', { class: 'steps' }, h('li', {}, T('Copie ton profil ici.')), h('li', {}, T('Ouvre l’appli là-bas, puis « J’ai déjà un profil » sur l’accueil.')), h('li', {}, T('Colle.'))),
+      h('button', { class: 'btn', onclick: () => navigator.clipboard.writeText(text).then(() => toast(T('Profil copié. Colle-le dans l’autre appli.')), () => { box.hidden = false; box.focus(); box.select(); toast(T('Sélectionne le texte et copie-le.')); }) }, T('Copier mon profil')),
+      navigator.share && h('button', { class: 'btn ghost', onclick: () => navigator.share({ text }).catch(() => {}) }, T('Me l’envoyer')), box,
+      host.length > 0 && h('p', { class: 'note' }, T`« ${host[0].name} » est encore ouverte : clos-la depuis ici, car le rôle d’hôte reste sur cet appareil.`),
+      h('p', { class: 'muted' }, T('Ne l’envoie qu’à toi : avec ce texte, on peut reprendre ton profil.')));
   }
 
-  const button = () => h('button', { class: 'btn ghost google', onclick: connect }, 'Continuer avec Google');
+  const button = () => h('button', { class: 'btn ghost google', onclick: connect }, T('Continuer avec Google'));
   function draw(box) {
     const u = user();
-    fill(box, u ? [h('p', {}, 'Connecté', u.email && ` avec ${u.email}`, '. Ton historique est sauvegardé.'),
-      h('button', { class: 'btn ghost', onclick: copySheet }, 'Passer sur un autre appareil'), h('button', { class: 'btn ghost', onclick: c.recover }, 'Récupérer un ancien profil'),
-      h('div', { class: 'row' }, h('button', { class: 'link', onclick: leave }, 'Se déconnecter'), h('button', { class: 'link', onclick: forget }, 'Supprimer la sauvegarde'))]
-      : [h('p', {}, api() ? 'Connecte-toi pour garder ton historique et le retrouver sur un autre téléphone. Ton adresse Google n’est montrée à personne.' : 'Ton historique reste dans ce navigateur.'), api() && button(),
-        h('button', { class: 'btn ghost', onclick: copySheet }, 'Passer sur un autre appareil'), h('button', { class: 'btn ghost', onclick: c.recover }, 'Récupérer un ancien profil')]);
+    fill(box, u ? [h('p', {}, T('Connecté'), u.email && T` avec ${u.email}`, T('. Ton historique est sauvegardé.')),
+      h('button', { class: 'btn ghost', onclick: copySheet }, T('Passer sur un autre appareil')), h('button', { class: 'btn ghost', onclick: c.recover }, T('Récupérer un ancien profil')),
+      h('div', { class: 'row' }, h('button', { class: 'link', onclick: leave }, T('Se déconnecter')), h('button', { class: 'link', onclick: forget }, T('Supprimer la sauvegarde')))]
+      : [h('p', {}, api() ? T('Connecte-toi pour garder ton historique et le retrouver sur un autre téléphone. Ton adresse Google n’est montrée à personne.') : T('Ton historique reste dans ce navigateur.')), api() && button(),
+        h('button', { class: 'btn ghost', onclick: copySheet }, T('Passer sur un autre appareil')), h('button', { class: 'btn ghost', onclick: c.recover }, T('Récupérer un ancien profil'))]);
   }
   return {
     start, sync: quiet, user,
     view: () => { const b = h('div', { class: 'me-box' }); boxes.push(b); draw(b); return b; },
     // Sur l'accueil, seulement tant qu'on n'est pas connecté.
     bring, button: () => api() && !user() && button(),
-    teaser: () => !c.prefs.lobbies.length ? h('button', { class: 'btn ghost', onclick: c.recover }, 'J’ai déjà un profil') : api() && !user() && h('button', { class: 'link google', onclick: connect }, 'Sauvegarder mon historique avec Google'),
+    teaser: () => !c.prefs.lobbies.length ? h('button', { class: 'btn ghost', onclick: c.recover }, T('J’ai déjà un profil')) : api() && !user() && h('button', { class: 'link google', onclick: connect }, T('Sauvegarder mon historique avec Google')),
   };
 }

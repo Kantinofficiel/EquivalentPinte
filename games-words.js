@@ -1,5 +1,8 @@
-// Tous les contenus des jeux. Pour en ajouter : une ligne de plus dans la bonne liste.
-export const VF = [
+// Tous les contenus des jeux. Pour en ajouter : une ligne de plus dans la bonne liste, et dans en.js pour l'anglais.
+// VF, QCM, POURRAIT, PREFERES et GAGES servent aux défis en ligne : même nombre de lignes, dans le même ordre, dans les deux langues.
+import { W } from './i18n.js';
+
+export const VF = W('VF', [
   ['Le champagne est un vin.', true, 'Un vin effervescent, tout simplement.'], ['Le café fait dessoûler.', false, 'Il réveille, mais l’alcoolémie ne bouge pas.'],
   ['Une douche froide fait baisser l’alcoolémie.', false, 'Seul le temps le fait.'], ['La tomate est un fruit.', true, 'En botanique, oui.'],
   ['La tour Eiffel est un peu plus haute en été.', true, 'Le métal se dilate avec la chaleur.'], ['Une pieuvre a trois cœurs.', true, 'Et le sang bleu.'],
@@ -93,8 +96,8 @@ export const VF = [
   ['Le papier peut se plier en deux autant de fois qu’on veut.', false, 'Essaie : après sept fois, c’est très dur.'],
   ['La Guinness est moins calorique que beaucoup de blondes.', true, 'Elle est peu alcoolisée, autour de 4,2 %.'],
   ['Un magnum contient trois bouteilles.', false, 'Deux, soit 1,5 litre.'],
-];
-export const JAMAIS = [
+]);
+export const JAMAIS = W('JAMAIS', [
   'envoyé un message à la mauvaise personne', 'fait semblant de connaître quelqu’un qui me saluait', 'raté un train ou un avion', 'menti sur mon âge',
   'dormi dans des transports et raté mon arrêt', 'cassé un objet chez quelqu’un sans le dire', 'pleuré devant un dessin animé', 'stalké un ex sur les réseaux',
   'fait une sieste au travail', 'mangé un truc tombé par terre', 'oublié l’anniversaire d’un proche', 'chanté dans un karaoké', 'fini une soirée en kebab',
@@ -116,8 +119,8 @@ export const JAMAIS = [
   'mangé une pizza entière tout seul', 'fait croire que c’était mon anniversaire', 'parlé à une plante', 'crié après un ordinateur',
   'relu une conversation dix fois avant de répondre', 'rêvé de quelqu’un d’ici', 'gardé un pull qu’on m’avait prêté', 'chanté faux en étant sûr de chanter juste',
   'dit « on se rappelle » en sachant que non',
-];
-export const POURRAIT = [
+]);
+export const POURRAIT = W('POURRAIT', [
   's’endormir en premier ce soir', 'devenir célèbre', 'rater son propre mariage', 'survivre à une apocalypse zombie', 'se perdre avec un GPS', 'adopter dix chats',
   'gagner au loto et perdre le ticket', 'partir vivre à l’autre bout du monde', 'pleurer devant une pub', 'envoyer un message à son ex ce soir',
   'commander à manger à 3h du matin', 'se faire virer d’un musée', 'parler à un inconnu pendant deux heures', 'oublier son passeport à l’aéroport', 'devenir président',
@@ -133,8 +136,8 @@ export const POURRAIT = [
   'devenir ami avec le videur', 'dormir douze heures d’affilée', 'courir après un bus et le rattraper', 'casser un verre ce soir', 'tenir une ferme',
   'partir en vacances sans valise', 'corriger les fautes dans les messages des autres', 'rire à un enterrement', 'devenir champion de pétanque',
   'monter une secte sans faire exprès', 'répondre « ok » à un roman', 'rouvrir le frigo dix fois en espérant du nouveau',
-];
-export const VERITES = [
+]);
+export const VERITES = W('VERITES', [
   'Quel est ton plus gros mensonge de l’année ?', 'Qui, ici, choisirais-tu pour un tour du monde ?', 'Quelle est ta chanson honteuse préférée ?',
   'Quelle est la dernière chose que tu as cherchée sur ton téléphone ?', 'Quel est ton pire rendez-vous ?', 'Quelle rumeur sur toi est vraie ?',
   'Quel est le défaut que tu caches le mieux ?', 'Quelle est ta plus grande peur ridicule ?', 'Quel message regrettes-tu d’avoir envoyé ?',
@@ -154,8 +157,8 @@ export const VERITES = [
   'À qui dois-tu encore de l’argent ou un service ?', 'Quel est le message le plus gênant que tu aies reçu ?', 'Quelle est ta phrase passe-partout ?',
   'Qu’est-ce qui te ferait quitter la pièce maintenant ?', 'Quelle star te plaisait à 12 ans ?', 'Quelle est ta pire gaffe avec un parent ?',
   'Que changerais-tu à cette soirée ?', 'Qui, ici, ferait le meilleur colocataire ?', 'Quel est ton plaisir coupable à la télé ?',
-];
-export const ACTIONS = [
+]);
+export const ACTIONS = W('ACTIONS', [
   'Lis ton dernier SMS à voix haute (ou refuse et prends la pénalité).', 'Fais deviner un film sans parler.', 'Imite un animal choisi par ton voisin.',
   'Fais une déclaration d’amour à un objet de la pièce.', 'Défile comme sur un podium.', 'Parle comme un GPS jusqu’à ton prochain tour.',
   'Prends un selfie de groupe et poste-le dans le chat.', 'Invente une pub pour ton verre.', 'Fais un discours de président pendant 30 secondes.',
@@ -174,8 +177,8 @@ export const ACTIONS = [
   'Fais le bruitage d’un orage.', 'Invente une poignée de main avec la personne en face.', 'Parle comme un vieux sage jusqu’au prochain tour.',
   'Fais un défilé de mode avec un objet de la pièce.', 'Échange ta place avec quelqu’un sans parler.', 'Fais deviner une chanson en fredonnant.',
   'Dis trois choses gentilles sur toi.', 'Bois un grand verre d’eau, tout le monde t’imite.',
-];
-export const PREFERES = [
+]);
+export const PREFERES = W('PREFERES', [
   ['ne plus jamais manger de fromage', 'ne plus jamais manger de dessert'], ['pouvoir voler', 'pouvoir être invisible'],
   ['toujours avoir 10 minutes de retard', 'toujours avoir une heure d’avance'], ['vivre sans musique', 'vivre sans films ni séries'],
   ['parler toutes les langues', 'parler aux animaux'], ['connaître la date de ta mort', 'connaître sa cause'], ['une plage déserte', 'un chalet sous la neige'],
@@ -201,8 +204,8 @@ export const PREFERES = [
   ['pouvoir mettre le temps en pause', 'pouvoir revenir dix secondes en arrière'], ['ne plus jamais cuisiner', 'ne plus jamais faire la vaisselle'],
   ['gagner 1 000 € maintenant', 'gagner 10 € par jour pendant un an'], ['camper sous la pluie', 'faire du ski sans gants'],
   ['être le plus drôle', 'être le plus intelligent'], ['oublier tous les prénoms', 'oublier tous les visages'], ['une soirée karaoké', 'une soirée jeux de société'],
-];
-export const THEMES = [
+]);
+export const THEMES = W('THEMES', [
   'Marques de bière', 'Pays d’Afrique', 'Pokémon', 'Prénoms en L', 'Fromages', 'Films avec un animal', 'Villes d’Espagne', 'Objets de cuisine', 'Rappeurs', 'Cocktails',
   'Joueurs de foot', 'Séries', 'Excuses pour être en retard', 'Fruits', 'Super-héros', 'Capitales', 'Mots qui riment avec « soirée »', 'Sports olympiques',
   'Marques de voitures', 'Choses qu’on trouve dans un sac', 'Marques de vêtements', 'Animaux de la ferme', 'Pizzas', 'Instruments de musique', 'Villes d’Italie',
@@ -212,8 +215,8 @@ export const THEMES = [
   'Choses qu’on fait le dimanche', 'Oiseaux', 'Parties du corps', 'Jeux vidéo', 'Îles', 'Choses qu’on oublie en vacances', 'Groupes de musique', 'Stations de métro',
   'Épices', 'Choses jaunes', 'Vins', 'Joueurs de tennis', 'Héros de contes', 'Mots qui finissent en « ation »', 'Excuses pour ne pas faire le ménage',
   'Choses qu’on dit à un bébé', 'Pays d’Europe', 'Marques de céréales',
-];
-export const MIMES = [
+]);
+export const MIMES = W('MIMES', [
   'un surfeur', 'quelqu’un qui rate son bus', 'un barman débordé', 'un chat qui a peur', 'Dracula', 'un arbitre de foot', 'un bébé qui apprend à marcher',
   'un chef étoilé', 'un astronaute', 'une statue qui s’ennuie', 'un touriste perdu', 'un DJ', 'un pingouin', 'quelqu’un au réveil', 'un prof de yoga', 'un plongeur',
   'une star sur le tapis rouge', 'un moustique', 'un déménageur', 'un golfeur furieux', 'un serveur qui fait tomber son plateau', 'un karatéka',
@@ -224,14 +227,14 @@ export const MIMES = [
   'un cambrioleur', 'un joueur de tennis', 'quelqu’un sous une douche froide', 'un vampire chez le dentiste', 'un paresseux', 'quelqu’un qui goûte un citron',
   'un guitariste de rock', 'un dresseur de lions', 'quelqu’un qui attend un message', 'un escargot', 'un caissier fatigué', 'un spéléologue', 'un patineur',
   'un robot en panne', 'une grenouille', 'un père Noël coincé dans la cheminée', 'un policier à un carrefour', 'quelqu’un qui a mangé trop de piment',
-];
-export const CHANTE = [
+]);
+export const CHANTE = W('CHANTE', [
   'amour', 'soleil', 'nuit', 'danser', 'cœur', 'Paris', 'été', 'pluie', 'mer', 'ami', 'temps', 'yeux', 'rêve', 'fête', 'route', 'bleu', 'partir', 'feu', 'demain', 'vie',
   'monde', 'fille', 'garçon', 'étoile', 'liberté', 'maman', 'vent', 'toi', 'jamais', 'toujours', 'matin', 'soir', 'ciel', 'main', 'rouge', 'noir', 'blanc', 'chanson',
   'musique', 'bateau', 'train', 'maison', 'lune', 'jour', 'aimer', 'pleurer', 'rire', 'café', 'vin', 'dimanche', 'samedi', 'enfant', 'homme', 'femme', 'ville', 'rue',
   'porte', 'or', 'roi', 'larmes', 'baiser', 'seul', 'ensemble', 'adieu', 'fleur', 'oiseau', 'printemps', 'hiver', 'voyage', 'mourir',
-];
-export const TROIS = [
+]);
+export const TROIS = W('TROIS', [
   'bières', 'pays d’Asie', 'choses froides', 'acteurs français', 'raisons de pleurer', 'fromages', 'mots en « ette »', 'sports avec une balle', 'rappeurs',
   'choses qui collent', 'villes en B', 'animaux à rayures', 'séries', 'cocktails', 'objets rouges', 'métiers dangereux', 'desserts', 'chanteuses', 'choses qu’on perd',
   'marques de chaussures', 'prénoms en K', 'choses qu’on trouve dans un frigo', 'super-héros', 'instruments de musique', 'pays d’Afrique', 'choses qui piquent',
@@ -241,8 +244,8 @@ export const TROIS = [
   'applis de ton téléphone', 'métiers en uniforme', 'choses qu’on trouve dans un sac', 'capitales', 'personnages de Disney', 'choses molles', 'marques de bonbons',
   'poissons', 'choses qu’on dit au réveil', 'jeux vidéo', 'pays où il fait froid', 'choses jaunes', 'excuses pour quitter une soirée', 'choses plus grandes qu’un bus',
   'mots anglais utilisés en français', 'îles', 'choses à faire avec une bouteille vide', 'présidents', 'danses', 'bruits d’animaux', 'cadeaux nuls',
-];
-export const PAIRES = [
+]);
+export const PAIRES = W('PAIRES', [
   ['Bière', 'Cidre'], ['Pizza', 'Tarte flambée'], ['Plage', 'Piscine'], ['Chat', 'Lapin'], ['Karaoké', 'Concert'], ['Métro', 'Bus'], ['Guitare', 'Violon'],
   ['Ski', 'Luge'], ['Kebab', 'Burger'], ['Mariage', 'Anniversaire'], ['Café', 'Thé'], ['Vampire', 'Zombie'], ['Tongs', 'Baskets'], ['Camping', 'Hôtel'],
   ['Moustache', 'Barbe'], ['Pastis', 'Rhum'], ['Dentiste', 'Coiffeur'], ['Père Noël', 'Lutin'], ['Raclette', 'Fondue'], ['Tequila', 'Vodka'], ['Vélo', 'Trottinette'],
@@ -254,8 +257,8 @@ export const PAIRES = [
   ['Radio', 'Podcast'], ['Bougie', 'Lampe'], ['Mars', 'Lune'], ['Grenouille', 'Crapaud'], ['Miel', 'Confiture'], ['Oreiller', 'Couette'], ['Facteur', 'Livreur'],
   ['Bowling', 'Pétanque'], ['Poker', 'Belote'], ['Sauna', 'Jacuzzi'], ['Clown', 'Magicien'], ['Autoroute', 'Tunnel'], ['Saucisson', 'Jambon'], ['Halloween', 'Carnaval'],
   ['Escalier', 'Ascenseur'], ['Boîte de nuit', 'Bar'], ['Netflix', 'YouTube'],
-];
-export const GAGES = [
+]);
+export const GAGES = W('GAGES', [
   'imite quelqu’un du groupe jusqu’à ce qu’on devine', 'parle avec un accent pendant 5 minutes', 'fais 10 squats', 'chante le refrain de ton choix',
   'raconte ta pire honte', 'danse 20 secondes sans musique', 'laisse ton voisin choisir ta prochaine photo pour le chat', 'fais un compliment sincère à chacun',
   'parle en rimes jusqu’à ton prochain tour', 'va chercher de l’eau pour tout le monde', 'raconte une blague, si personne ne rit tu en refais une',
@@ -267,8 +270,8 @@ export const GAGES = [
   'garde les mains sur la tête jusqu’à ton prochain tour', 'fais deviner une chanson en sifflant', 'dis trois compliments à la personne d’en face',
   'danse un slow avec un coussin', 'range trois objets qui traînent', 'invente une blague avec le mot « courgette »', 'parle en chuchotant pendant 3 minutes',
   'fais ton plus beau rire de méchant', 'ressers tout le monde en eau', 'pose pour une photo ridicule et envoie-la dans le chat',
-];
-export const BOUTEILLE = [
+]);
+export const BOUTEILLE = W('BOUTEILLE', [
   'raconte ton dernier fou rire', 'fait un compliment à son voisin de droite', 'choisit la prochaine musique', 'imite son voisin de gauche',
   'montre la 5e photo de son téléphone', 'donne un surnom à quelqu’un pour la soirée', 'ressert de l’eau à tout le monde', 'raconte un souvenir avec quelqu’un d’ici',
   'fait une grimace, on prend la photo', 'pose une question à qui il veut', 'invente un toast', 'parle à la troisième personne jusqu’au prochain tour',
@@ -277,8 +280,8 @@ export const BOUTEILLE = [
   'échange sa place avec quelqu’un', 'raconte sa pire coupe de cheveux', 'chante la dernière chanson écoutée', 'décrit son voisin en trois mots gentils',
   'propose le prochain jeu', 'dit son mot préféré et explique pourquoi', 'raconte un rêve bizarre', 'fait une imitation au choix du groupe',
   'donne son film préféré, les autres notent', 'raconte comment il a rencontré son voisin',
-];
-export const NIOUINON = [
+]);
+export const NIOUINON = W('NIOUINON', [
   'Tu passes une bonne soirée ?', 'Tu as faim ?', 'Tu es sûr de toi ?', 'Tu viens de dire « oui », non ?', 'Tu habites loin d’ici ?', 'Tu aimes le fromage ?',
   'Tu as compris les règles ?', 'Tu es déjà allé en Italie ?', 'Tu sais nager ?', 'Tu trouves ça facile ?', 'Tu as un animal ?', 'Tu joues d’un instrument ?',
   'On t’a déjà dit que tu ressemblais à quelqu’un ?', 'Tu te couches tard ?', 'Tu as froid ?', 'Tu préfères la mer, c’est bien ça ?', 'Tu veux arrêter ?',
@@ -288,8 +291,8 @@ export const NIOUINON = [
   'Tu veux une chips ?', 'Il pleut dehors ?', 'Tu as deux bras ?', 'La Terre est plate ?', 'Tu as déjà fait du ski ?', 'Tu t’es brossé les dents ce matin ?',
   'Tu ronfles ?', 'Tu as mis ton réveil ?', 'Tu aimes les surprises ?', 'Je peux te poser une question ?', 'Tu connais la chanson qui passe ?',
   'Tu es content de ta réponse ?', 'Tu as gagné la dernière fois ?', 'On continue ?', 'C’est bientôt fini, tu crois ?', 'Tu as entendu ce bruit ?',
-];
-export const INTERDIT = [
+]);
+export const INTERDIT = W('INTERDIT', [
   ['Plage', 'sable', 'mer', 'été', 'serviette'], ['Pizza', 'Italie', 'fromage', 'four', 'part'], ['Réveil', 'matin', 'sonner', 'dormir', 'heure'],
   ['Piscine', 'eau', 'nager', 'plonger', 'maillot'], ['Mariage', 'robe', 'église', 'bague', 'couple'], ['Vampire', 'sang', 'dents', 'nuit', 'ail'],
   ['Café', 'matin', 'noir', 'tasse', 'boire'], ['Football', 'ballon', 'but', 'équipe', 'terrain'], ['Avion', 'voler', 'pilote', 'ciel', 'aéroport'],
@@ -313,8 +316,8 @@ export const INTERDIT = [
   ['Chewing-gum', 'mâcher', 'bulle', 'menthe', 'coller'], ['Miel', 'abeille', 'ruche', 'sucré', 'pot'], ['Robot', 'machine', 'métal', 'futur', 'intelligence'],
   ['Cactus', 'piquer', 'désert', 'plante', 'épine'], ['Lunettes', 'voir', 'yeux', 'soleil', 'nez'], ['Magicien', 'lapin', 'chapeau', 'tour', 'baguette'],
   ['Taxi', 'voiture', 'chauffeur', 'payer', 'conduire'], ['Noël', 'sapin', 'cadeau', 'décembre', 'père'],
-];
-export const VIRELANGUES = [
+]);
+export const VIRELANGUES = W('VIRELANGUES', [
   'Un chasseur sachant chasser doit savoir chasser sans son chien.', 'Les chaussettes de l’archiduchesse sont-elles sèches, archi-sèches ?',
   'Panier, piano, panier, piano, panier, piano.', 'Trois tortues trottaient sur trois toits très étroits.', 'Je veux et j’exige d’exquises excuses.',
   'Ton thé t’a-t-il ôté ta toux ?', 'Seize chaises sèchent.', 'Cinq chiens chassent six chats.', 'Fruits frais, fruits frits, fruits cuits, fruits crus.',
@@ -327,8 +330,8 @@ export const VIRELANGUES = [
   'La grosse cloche sonne, la petite cloche clochette.', 'Ta tante t’attend dans ta tente.',
   'Trois gros rats gris dans trois gros trous ronds rongent trois gros croûtons ronds.', 'L’abeille coule, l’abeille coule, l’abeille coule.',
   'Combien ces six saucissons-ci ? Ces six saucissons-ci sont six sous.', 'Le fisc fixe exprès chaque taxe fixe excessive.',
-];
-export const EMOJIS = [
+]);
+export const EMOJIS = W('EMOJIS', [
   ['🦁👑', 'Le Roi lion'], ['🚢🧊💔', 'Titanic'], ['🧙💍🌋', 'Le Seigneur des anneaux'], ['🕷️👦🏙️', 'Spider-Man'], ['🦈🏖️😱', 'Les Dents de la mer'],
   ['🦖🏝️🚙', 'Jurassic Park'], ['👻🔫🏢', 'SOS Fantômes'], ['🐀🍳🗼', 'Ratatouille'], ['🐠🔍🌊', 'Le Monde de Nemo'], ['🏠🎈👴', 'Là-haut'], ['🤖🌱🚀', 'Wall-E'],
   ['⚡👓🧹', 'Harry Potter'], ['🍫🏭🎫', 'Charlie et la Chocolaterie'], ['🥊🥩🏃', 'Rocky'], ['💊🕶️💻', 'Matrix'], ['🤡🎈🌧️', 'Ça'], ['🏝️🏐🧔', 'Seul au monde'],
@@ -343,8 +346,8 @@ export const EMOJIS = [
   ['🚕💨🚓', 'Taxi'], ['🐘👂🎪', 'Dumbo'], ['🦌🌲🔥', 'Bambi'], ['🐉👑❄️', 'Game of Thrones'], ['👠🕛🎃', 'Cendrillon'], ['🌪️🏠🦁', 'Le Magicien d’Oz'],
   ['🐻🍯🐷', 'Winnie l’ourson'], ['🐒👦🐻', 'Le Livre de la jungle'], ['🐧🎶🕺', 'Happy Feet'], ['🦊🐰🚓', 'Zootopie'], ['👹🧅🐴', 'Shrek'],
   ['🧊🐿️🌰', 'L’Âge de glace'], ['🚌💣⚡', 'Speed'], ['💍👰🇬🇷🎤', 'Mamma Mia !'], ['🤖🕶️🏍️', 'Terminator'], ['🍝🎻🔫', 'Le Parrain'],
-];
-export const QUI = [
+]);
+export const QUI = W('QUI', [
   'Napoléon', 'Cléopâtre', 'Mozart', 'Sherlock Holmes', 'Dracula', 'le Père Noël', 'Jeanne d’Arc', 'Albert Einstein', 'Astérix', 'Zorro', 'Tarzan', 'Robin des Bois',
   'Cendrillon', 'Léonard de Vinci', 'Louis XIV', 'Molière', 'Superman', 'Pinocchio', 'un pompier', 'un vampire', 'Jules César', 'la tour Eiffel', 'un pingouin',
   'Frankenstein', 'Christophe Colomb', 'un kebab', 'la Joconde', 'un moustique', 'Marie Curie', 'un sumo', 'la petite souris', 'un DJ', 'Mickey', 'Batman', 'un escargot',
@@ -353,20 +356,20 @@ export const QUI = [
   'un crocodile', 'Toutankhamon', 'un bébé', 'un croissant', 'Hercule', 'le monstre du Loch Ness', 'un cow-boy', 'une sorcière', 'Obélix', 'Tintin', 'un aspirateur', 'Galilée',
   'un serveur', 'la statue de la Liberté', 'un gorille', 'Marie-Antoinette', 'Harry Potter', 'un karaoké', 'Shrek', 'un moine', 'Gustave Eiffel', 'une girafe',
   'Vercingétorix', 'un yaourt', 'Lucky Luke', 'un arbitre', 'Blanche-Neige', 'un ninja', 'le lapin de Pâques', 'un camembert', 'Neil Armstrong',
-];
-export const BAC = [
+]);
+export const BAC = W('BAC', [
   'Prénom', 'Ville', 'Pays', 'Animal', 'Métier', 'Aliment', 'Marque', 'Film ou série', 'Boisson', 'Objet de la maison', 'Sport', 'Célébrité', 'Excuse bidon',
   'Chose qu’on trouve dans un bar', 'Mot doux', 'Raison de quitter une soirée', 'Fruit ou légume', 'Cocktail ou alcool', 'Vêtement', 'Instrument de musique', 'Chanson',
   'Héros de fiction', 'Partie du corps', 'Capitale', 'Dessert', 'Chose qui fait peur', 'Moyen de transport', 'Insulte gentille', 'Raison d’être en retard', 'Cadeau nul',
   'Chose dans un frigo', 'Loisir',
-];
-export const MENSONGE = [
+]);
+export const MENSONGE = W('MENSONGE', [
   'tes vacances', 'ton enfance', 'ton premier boulot', 'tes talents cachés', 'ta pire soirée', 'ta famille', 'l’école', 'tes rencontres avec des gens connus',
   'tes blessures', 'ce que tu as déjà mangé', 'tes voisins', 'tes peurs', 'ton dernier voyage', 'tes bêtises', 'tes animaux', 'ton pire boulot', 'tes amours',
   'tes voyages', 'tes sports', 'ta chambre d’ado', 'tes records', 'ce que tu collectionnes', 'tes accidents bêtes', 'ce que tu as déjà gagné', 'tes phobies',
   'tes concerts', 'tes déguisements', 'tes cousins', 'tes nuits blanches', 'ce que tu as fait cette semaine',
-];
-export const MISSIONS = [
+]);
+export const MISSIONS = W('MISSIONS', [
   'dire le mot « fromage »', 'te prêter son téléphone', 'goûter ton verre d’eau', 'trinquer avec toi deux fois de suite', 'chanter quelque chose',
   'dire « c’est pas faux »', 'porter un objet à toi', 'imiter un animal', 'raconter ses vacances', 't’apporter quelque chose à manger', 'prendre une photo de toi',
   'dire le prénom d’un acteur', 'faire un tour sur elle-même', 'dire « je t’aime »', 'enlever une chaussure', 'toucher le sol', 'dire un chiffre en anglais',
@@ -375,8 +378,8 @@ export const MISSIONS = [
   'mettre une chanson que tu proposes', 'te donner une chips de sa main', 'dire le nom d’un pays d’Asie', 'te faire un high five', 'poser son verre dans ta main',
   'te dire son signe astro', 'répéter une phrase que tu viens de dire', 'te donner un mouchoir ou une serviette', 'applaudir', 'dire un mot en espagnol',
   'te suivre dans une autre pièce', 'fermer les yeux',
-];
-export const ASSIS = [
+]);
+export const ASSIS = W('ASSIS', [
   'n’ont pas mangé ce soir', 'ont un tatouage', 'portent du noir', 'ont déjà dormi chez l’hôte', 'sont arrivés en retard', 'ont un chat', 'ont moins de 50 % de batterie',
   'portent des baskets', 'ont déjà pleuré au cinéma', 'ne savent pas siffler', 'ont un frère', 'ont changé de coiffure cette année',
   'habitent à plus de 30 minutes d’ici', 'ont déjà perdu leurs clés', 'portent un bijou', 'parlent trois langues', 'ont une sœur', 'ont déjà cassé leur téléphone',
@@ -390,8 +393,8 @@ export const ASSIS = [
   'ont pris une douche il y a moins de 3 heures', 'ont déjà chanté en public', 'ont un prénom composé', 'connaissent leur groupe sanguin', 'ont déjà fait du camping',
   'n’ont jamais vu Titanic en entier', 'ont déjà envoyé une lettre cette année', 'ont une plante chez eux', 'ont déjà traversé une frontière cette année',
   'savent jongler',
-];
-export const TOUS = [
+]);
+export const TOUS = W('TOUS', [
   'ont envoyé un message pendant la dernière heure', 'portent du blanc', 'sont nés en hiver', 'ont déjà raté un examen', 'ont une chaussette trouée', 'sont venus à deux',
   'ont déjà menti sur leur âge', 'ont pris un selfie ce soir', 'ont les yeux bleus ou verts', 'ont déjà fait du stop', 'savent jouer d’un instrument',
   'ont un prénom qui commence comme celui de leur voisin', 'ont changé de travail cette année', 'ont déjà été plâtrés', 'dorment avec des chaussettes',
@@ -406,8 +409,8 @@ export const TOUS = [
   'ont un colocataire', 'ont un message non lu de leur mère', 'ont des chaussettes dépareillées', 'ont déjà gagné contre leur voisin',
   'ont déjà vu un lever de soleil cette année', 'ont une chanson en tête', 'ont mis du parfum', 'savent cuisiner un risotto', 'se lèvent tôt demain',
   'ont pris un café aujourd’hui',
-];
-export const DUELS = [
+]);
+export const DUELS = W('DUELS', [
   'Pierre-feuille-ciseaux, en 3 manches', 'Duel de regards : le premier qui rit perd', 'Bras de fer', 'La barbichette', 'Celui qui tient le plus longtemps sur un pied',
   'Bataille de pouces', 'Le plus loin en lançant un bouchon', 'Le plus de pompes en 20 secondes', 'La plus belle imitation, jugée par le groupe',
   'Le premier qui trouve un objet rouge', 'Le meilleur cri d’animal, au vote', 'Le plus proche de 10 secondes, yeux fermés', 'Chanter la même note le plus longtemps',
@@ -416,8 +419,8 @@ export const DUELS = [
   'Citer des fruits à tour de rôle, le premier qui sèche perd', 'La meilleure blague en 20 secondes', 'Attraper un bouchon lancé par un ami, le premier à trois',
   'Le plus joli sourire forcé, au vote', 'Empiler le plus de gobelets en 20 secondes', 'Le meilleur rire de méchant',
   'Compter à rebours de 30 à 0, le plus vite sans erreur',
-];
-export const BATTLES = [
+]);
+export const BATTLES = W('BATTLES', [
   'Un volontaire par équipe : pierre-feuille-ciseaux, 3 manches', 'Relais : tout le monde touche un mur et revient s’asseoir',
   'Alignez-vous par date d’anniversaire, sans parler', 'La chanson la mieux chantée en chœur, au vote de l’adversaire',
   'Chaque équipe cite des pays à tour de rôle : la première qui sèche perd', 'Alignez-vous par taille, yeux fermés', 'La plus belle pyramide de gobelets en une minute',
@@ -430,8 +433,8 @@ export const BATTLES = [
   'Un joueur fredonne, son équipe a 30 secondes pour trouver trois chansons', 'Rejouez une scène de film culte, au vote', 'Le meilleur cri de guerre',
   'Classez-vous par heure d’arrivée ce soir, sans parler', 'La plus belle photo de famille ringarde',
   'Citez des villes françaises en suivant l’alphabet : la première qui sèche perd',
-];
-export const VOTES = [
+]);
+export const VOTES = W('VOTES', [
   'As-tu déjà fouillé dans le téléphone de quelqu’un ?', 'As-tu déjà eu un faible pour quelqu’un d’ici ?', 'As-tu menti ce soir ?',
   'As-tu déjà dit du mal de quelqu’un d’ici ?', 'As-tu déjà fait semblant d’aimer un cadeau d’ici ?', 'Partirais-tu un an en vacances avec tout ce groupe ?',
   'As-tu déjà fait semblant de dormir ?', 'As-tu déjà volé une serviette d’hôtel ?', 'As-tu déjà embrassé quelqu’un d’ici ?', 'Veux-tu déjà rentrer ?',
@@ -444,8 +447,8 @@ export const VOTES = [
   'As-tu déjà regretté un tatouage ou une coupe ?', 'As-tu déjà oublié de te doucher deux jours de suite ?', 'Penses-tu être le meilleur danseur ici ?',
   'As-tu déjà fait passer un plat acheté pour du fait maison ?', 'As-tu déjà pleuré cette année ?', 'As-tu déjà gardé la monnaie rendue en trop ?',
   'As-tu déjà créé un faux compte ?', 'Partirais-tu vivre à l’étranger demain ?', 'As-tu déjà lu l’horoscope en y croyant ?',
-];
-export const BINOMES = [
+]);
+export const BINOMES = W('BINOMES', [
   'Inventez une poignée de main secrète. La meilleure gagne, au vote.', 'Trouvez trois points communs improbables en une minute.', 'Trinquez les bras croisés.',
   'Dansez un slow de 20 secondes.', 'Dites une phrase en alternant un mot chacun, sur le thème des vacances.', 'Imitez un couple célèbre, les autres devinent.',
   'Tenez dos à dos et relevez-vous sans les mains.', 'Dessinez-vous l’un l’autre en 30 secondes, sans regarder la feuille.', 'Devinez la boisson préférée de l’autre.',
@@ -455,8 +458,8 @@ export const BINOMES = [
   'Faites deviner un animal à deux, sans un bruit.', 'Dites chacun un compliment à l’autre.', 'Chantez un duo de dix secondes.',
   'Copiez les gestes de l’autre comme dans un miroir, 30 secondes.', 'Échangez un accessoire pour le reste de la soirée.', 'Faites un toast à deux voix.',
   'Trouvez un mot que vous dites en même temps, en trois essais.', 'Allez chercher un verre d’eau pour l’autre.',
-];
-export const NOMBRES = [
+]);
+export const NOMBRES = W('NOMBRES', [
   ['Combien d’os a un adulte ?', '206'], ['En quelle année a-t-on marché sur la Lune pour la première fois ?', '1969'],
   ['Combien de touches a un piano classique ?', '88'], ['Combien de mètres dans un marathon ?', '42 195'], ['Combien de pays sont membres de l’ONU ?', '193'],
   ['Quelle est l’altitude de l’Everest, en mètres ?', '8 849'], ['Combien de départements compte la France ?', '101'],
@@ -483,8 +486,8 @@ export const NOMBRES = [
   ['Combien de minutes dure le film Titanic ?', 'environ 194'], ['Combien d’heures dans un mois de 30 jours ?', '720'],
   ['À quelle température l’eau gèle-t-elle, en degrés Fahrenheit ?', '32'], ['En quelle année est mort Napoléon ?', '1821'],
   ['Combien de faces a un ballon de foot classique, noires et blanches ?', '32'], ['Combien de cl dans une pinte française servie au bar ?', '50'],
-];
-export const MURMURES = [
+]);
+export const MURMURES = W('MURMURES', [
   'Le facteur de Romorantin a échangé son vélo contre trois chèvres naines.', 'Ma tante Huguette collectionne les bouchons de champagne depuis l’éclipse.',
   'Si le homard danse mardi, préviens le notaire avant midi.', 'Le trombone de Gérard sonne faux depuis qu’il habite au-dessus d’une boulangerie.',
   'On a retrouvé la perruque du maire dans le frigo du gymnase.', 'Treize moines en trottinette ont doublé le bus de Limoges.',
@@ -498,8 +501,8 @@ export const MURMURES = [
   'Si la lune est ronde, le boucher danse la lambada avec son jambon.', 'Le prof de géo a perdu la Belgique dans un tiroir de la cantine.',
   'Trois nains de jardin ont manifesté contre la tondeuse du préfet.', 'La reine des abeilles a commandé une raclette pour douze à minuit.',
   'Le plombier a trouvé un ukulélé et deux sardines dans le lavabo.',
-];
-export const MOTS = [
+]);
+export const MOTS = W('MOTS', [
   'banane', 'tour Eiffel', 'karaoké', 'moustique', 'mariage', 'pirate', 'trampoline', 'fromage', 'astronaute', 'réveil', 'kangourou', 'plombier', 'neige', 'gorille',
   'dentiste', 'vampire', 'yoga', 'aspirateur', 'pizza', 'fantôme', 'chef d’orchestre', 'sous-marin', 'moustache', 'cascade', 'bébé', 'tracteur', 'magicien', 'parapluie',
   'boxe', 'camping', 'crocodile', 'mannequin', 'tango', 'escargot', 'pompier', 'saxophone', 'volcan', 'cow-boy', 'ascenseur', 'chewing-gum', 'surf', 'policier',
@@ -511,8 +514,8 @@ export const MOTS = [
   'tapis volant', 'selfie', 'autruche', 'château', 'bûcheron', 'hélicoptère', 'grand-mère', 'bonhomme de neige', 'pop-corn', 'skateboard', 'plongeoir',
   'arc-en-ciel', 'gendarme', 'hamac', 'cornichon', 'boomerang', 'perruque', 'trompette', 'igloo', 'marionnette', 'tennis', 'loup-garou', 'escalade', 'bibliothèque',
   'pétanque', 'poubelle', 'paparazzi', 'tirelire', 'tempête', 'fondue', 'licorne', 'réveillon', 'caravane', 'sirène',
-];
-export const QCM = [
+]);
+export const QCM = W('QCM', [
   ['Quel est le plus long fleuve de France ?', 'La Loire', 'La Seine', 'Le Rhône', 'La Garonne'], ['Combien de cœurs a une pieuvre ?', '3', '1', '2', '8'],
   ['Dans quelle ville est né Mozart ?', 'Salzbourg', 'Vienne', 'Prague', 'Munich'],
   ['Quelle est la plus grande planète du système solaire ?', 'Jupiter', 'Saturne', 'Neptune', 'La Terre'],
@@ -562,8 +565,8 @@ export const QCM = [
   ['Qui a composé la Lettre à Élise ?', 'Beethoven', 'Mozart', 'Chopin', 'Bach'],
   ['Quel est le premier homme à avoir marché sur la Lune ?', 'Neil Armstrong', 'Buzz Aldrin', 'Youri Gagarine', 'John Glenn'],
   ['Quelle mer sépare l’Europe de l’Afrique ?', 'La Méditerranée', 'La mer Rouge', 'La mer Noire', 'La mer du Nord'],
-];
-export const PROVERBES = [
+]);
+export const PROVERBES = W('PROVERBES', [
   ['Qui vole un œuf', 'vole un bœuf'], ['Pierre qui roule', 'n’amasse pas mousse'], ['Il ne faut pas vendre la peau de l’ours', 'avant de l’avoir tué'],
   ['Tel est pris', 'qui croyait prendre'], ['Quand le chat n’est pas là', 'les souris dansent'], ['Petit à petit', 'l’oiseau fait son nid'],
   ['L’habit ne fait pas', 'le moine'], ['Qui sème le vent', 'récolte la tempête'], ['Tant va la cruche à l’eau', 'qu’à la fin elle se casse'],
@@ -579,8 +582,8 @@ export const PROVERBES = [
   ['Les bons comptes', 'font les bons amis'], ['Ventre affamé', 'n’a pas d’oreilles'], ['Au royaume des aveugles', 'les borgnes sont rois'],
   ['Abondance de biens', 'ne nuit pas'], ['Deux avis valent mieux', 'qu’un'], ['Jamais deux', 'sans trois'], ['Qui a bu', 'boira'],
   ['Quand le vin est tiré', 'il faut le boire'],
-];
-export const DEVINETTES = [
+]);
+export const DEVINETTES = W('DEVINETTES', [
   ['Plus je suis chaud, plus je suis frais. Qui suis-je ?', 'Le pain'], ['J’ai un chapeau et un pied, mais pas de tête ni de chaussure.', 'Le champignon'],
   ['J’ai des dents mais je ne mords jamais.', 'Le peigne'], ['Je monte et je descends sans jamais bouger.', 'L’escalier'],
   ['Plus on m’en enlève, plus je grandis.', 'Un trou'], ['Je commence la nuit et je termine le matin.', 'La lettre N'],
@@ -600,8 +603,8 @@ export const DEVINETTES = [
   ['Pourquoi les plongeurs plongent-ils en arrière ?', 'Parce qu’en avant ils tomberaient dans le bateau'],
   ['Je parle toutes les langues sans jamais être allé à l’école.', 'L’écho'],
   ['On me jette quand on a besoin de moi et on me ramasse quand on n’en a plus besoin.', 'L’ancre'],
-];
-export const PAYS = [
+]);
+export const PAYS = W('PAYS', [
   ['Espagne', '🇪🇸', 'Madrid'], ['Italie', '🇮🇹', 'Rome'], ['Allemagne', '🇩🇪', 'Berlin'], ['Portugal', '🇵🇹', 'Lisbonne'], ['Belgique', '🇧🇪', 'Bruxelles'],
   ['Suisse', '🇨🇭', 'Berne'], ['Autriche', '🇦🇹', 'Vienne'], ['Grèce', '🇬🇷', 'Athènes'], ['Pologne', '🇵🇱', 'Varsovie'], ['Hongrie', '🇭🇺', 'Budapest'],
   ['Tchéquie', '🇨🇿', 'Prague'], ['Suède', '🇸🇪', 'Stockholm'], ['Norvège', '🇳🇴', 'Oslo'], ['Danemark', '🇩🇰', 'Copenhague'], ['Finlande', '🇫🇮', 'Helsinki'],
@@ -617,21 +620,21 @@ export const PAYS = [
   ['Géorgie', '🇬🇪', 'Tbilissi'], ['Australie', '🇦🇺', 'Canberra'], ['Nouvelle-Zélande', '🇳🇿', 'Wellington'], ['Slovénie', '🇸🇮', 'Ljubljana'],
   ['Slovaquie', '🇸🇰', 'Bratislava'], ['Estonie', '🇪🇪', 'Tallinn'], ['Lettonie', '🇱🇻', 'Riga'], ['Lituanie', '🇱🇹', 'Vilnius'], ['Malte', '🇲🇹', 'La Valette'],
   ['Chypre', '🇨🇾', 'Nicosie'], ['Albanie', '🇦🇱', 'Tirana'], ['Serbie', '🇷🇸', 'Belgrade'],
-];
-export const LIEUX = [
+]);
+export const LIEUX = W('LIEUX', [
   'Une plage', 'Un casino', 'Un avion', 'Un hôpital', 'Une école', 'Un sous-marin', 'Un cirque', 'Une station de ski', 'Un supermarché', 'Un musée', 'Une prison',
   'Un zoo', 'Une boîte de nuit', 'Un restaurant étoilé', 'Un camping', 'Une station spatiale', 'Un mariage', 'Une bibliothèque', 'Un stade', 'Une piscine',
   'Un commissariat', 'Un bateau de croisière', 'Un salon de coiffure', 'Une ferme', 'Un théâtre', 'Un sauna', 'Une caserne de pompiers', 'Un tournage de film',
   'Un château hanté', 'Un marché de Noël', 'Un métro bondé', 'Un karaoké', 'Un parc d’attractions', 'Une cave à vin', 'Un aéroport', 'Un garage', 'Une fête foraine',
   'Une banque', 'Un igloo', 'Un monastère',
-];
-export const CHINOIS = [
+]);
+export const CHINOIS = W('CHINOIS', [
   'un animal', 'un plat', 'une boisson', 'une chanson', 'un film', 'une ville', 'une saison', 'un meuble', 'un super-pouvoir', 'un défaut', 'une couleur',
   'un moyen de transport', 'un métier', 'un objet de cuisine', 'un personnage de conte', 'une météo', 'un sport', 'un légume', 'un emoji', 'une application',
   'un jour de la semaine', 'un fromage', 'un instrument', 'une odeur', 'un pays', 'une émission de télé', 'un vêtement', 'un bruit', 'une excuse',
   'un gros titre de journal',
-];
-export const DEBATS = [
+]);
+export const DEBATS = W('DEBATS', [
   'Il faut mettre de l’ananas sur la pizza', 'La douche se prend le soir', 'Les chaussettes dans les sandales, c’est élégant', 'Il faut interdire les réveils',
   'Le café est meilleur froid', 'On devrait pouvoir voter pour la météo', 'Les chats dirigent déjà le monde', 'Il faut remplacer les lundis par des samedis',
   'La raclette se mange en été', 'Le bruit des chips est insupportable', 'Un sandwich coupé en triangle est meilleur', 'Les adultes ont besoin de récréations',
@@ -640,8 +643,8 @@ export const DEBATS = [
   'Pain au chocolat ou chocolatine : il faut une loi', 'On devrait dormir au bureau', 'Le frigo est le meilleur ami de l’homme',
   'Les anniversaires devraient durer une semaine', 'Il faut taxer les réunions', 'Les films doublés sont meilleurs', 'La glace est un repas complet',
   'Il faut saluer tout le monde dans l’ascenseur', 'Le célibat est un sport de haut niveau', 'Les licornes ont existé',
-];
-export const PARANO = [
+]);
+export const PARANO = W('PARANO', [
   'Qui embrasse le mieux, à ton avis ?', 'Qui survivrait le moins longtemps sur une île déserte ?', 'Qui ment le mieux ?', 'Qui a la garde-robe la plus douteuse ?',
   'Avec qui partirais-tu en road trip ?', 'Qui serait le pire colocataire ?', 'Qui va finir la soirée sous la table ?', 'Qui est secrètement une star ?',
   'À qui ne prêterais-tu jamais ta voiture ?', 'Qui parle le plus fort ?', 'Qui serait le meilleur espion ?', 'Qui a le plus de charme ?',
@@ -652,8 +655,8 @@ export const PARANO = [
   'Qui cuisine le mieux ?', 'Qui est le plus mystérieux ?', 'Qui changerait le plus en gagnant au loto ?', 'Qui est le plus drôle sans le vouloir ?',
   'Avec qui échangerais-tu ta vie une journée ?', 'Qui serait le plus beau en costume ?', 'Qui raconte toujours les mêmes histoires ?',
   'Qui te ferait le plus peur en colère ?', 'Qui voudrais-tu mieux connaître ?',
-];
-export const POUVOIRS = [
+]);
+export const POUVOIRS = W('POUVOIRS', [
   'Bouclier : annule une pénalité qui te vise', 'Miroir : renvoie une pénalité à celui qui te la donne', 'Voleur : échange ta place avec quelqu’un',
   'DJ : choisis les trois prochaines chansons', 'Silence : une personne se tait pendant deux minutes', 'Majordome : quelqu’un te sert un verre d’eau ou à manger',
   'Pause : tout le monde se fige pendant 20 secondes', 'Traducteur : une personne parle avec un accent pendant 5 minutes', 'Joker : passe ton tour à n’importe quel jeu',
@@ -665,8 +668,8 @@ export const POUVOIRS = [
   'Conteur : une personne raconte un souvenir de toi', 'Arbitre : tranche la prochaine dispute, sans appel', 'Canapé : prends la meilleure place, sans discussion',
   'Compliment : trois personnes te font un compliment', 'Mime : une personne ne parle qu’en gestes pendant 3 minutes', 'Chant : une personne chante sa prochaine phrase',
   'Échange : intervertis deux personnes de place', 'Fantôme : ignore une règle pendant 10 minutes',
-];
-export const RENCONTRES = [
+]);
+export const RENCONTRES = W('RENCONTRES', [
   'Quel est le meilleur endroit où tu as dormi ?', 'Quelle est ta plus grande passion du moment ?', 'Comment connais-tu l’hôte ?', 'Quel voyage rêves-tu de faire ?',
   'Quel est ton plat signature ?', 'Qu’est-ce que tu voulais devenir à 10 ans ?', 'Quelle est ta meilleure anecdote de travail ?',
   'Quelle chanson te met de bonne humeur ?', 'Quel film peux-tu revoir cent fois ?', 'Quel est ton talent caché ?',
@@ -675,8 +678,8 @@ export const RENCONTRES = [
   'Quel est ton souvenir d’enfance le plus doux ?', 'Quel sport aimerais-tu essayer ?', 'Quel est ton concert préféré ?',
   'Quel conseil donnerais-tu à toi-même à 18 ans ?', 'Quelle est ta pire honte en public ?', 'Quel est ton rituel du dimanche ?', 'Quel super-pouvoir choisirais-tu ?',
   'Quelle est ta bonne nouvelle du moment ?',
-];
-export const BINGO = [
+]);
+export const BINGO = W('BINGO', [
   'Quelqu’un renverse un verre', 'Un fou rire général', 'Quelqu’un parle de son ex', 'Un téléphone n’a plus de batterie', 'Quelqu’un chante faux', 'Une photo de groupe',
   'Quelqu’un dit « je suis pas fatigué »', 'On commande à manger', 'Quelqu’un enlève ses chaussures', 'Une chanson des années 80', 'Quelqu’un cherche ses clés',
   'Un débat inutile de 10 minutes', 'Quelqu’un dort sur le canapé', '« Un dernier et j’y vais »', 'Quelqu’un danse seul', 'Un voisin se plaint',
@@ -685,8 +688,8 @@ export const BINGO = [
   'Quelqu’un fait un câlin', 'On parle politique, puis on arrête', 'Quelqu’un boit de l’eau', 'Une imitation ratée', 'Quelqu’un part sans dire au revoir',
   'Un verre orphelin', 'Quelqu’un demande le Wi-Fi', 'La porte des toilettes est fermée', 'Quelqu’un appelle un ami absent', 'Une blague que personne ne comprend',
   'Quelqu’un s’assoit par terre', 'On ouvre une fenêtre', 'Quelqu’un mange les restes', 'Un surnom est né',
-];
-export const REGLES = [
+]);
+export const REGLES = W('REGLES', [
   ['🏓', 'Beer-pong', '2 équipes, 20 gobelets, une balle', ['Dix gobelets en triangle de chaque côté de la table, remplis d’un fond d’eau. Chaque équipe a sa boisson à part, c’est plus propre.', 'Chacun son tour, une équipe lance deux balles. Une balle dans un gobelet : il est retiré, et l’équipe visée prend une pénalité.', 'La première équipe qui n’a plus de gobelets a perdu.']],
   ['🥤', 'Flip cup', '2 équipes alignées, un gobelet chacun', ['Au signal, le premier de chaque équipe vide son fond de gobelet, le pose à l’envers au bord de la table et le retourne d’une pichenette.', 'Quand il retombe droit, au suivant.', 'La première équipe à finir gagne. Très bien avec de l’eau.']],
   ['🌴', 'Le palmier', '1 bouteille, 1 jeu de cartes', ['Posez les cartes en étoile autour du goulot d’une bouteille, faces cachées.', 'Chacun tire une carte et applique la règle du jeu « Le Roi », puis la pose en équilibre sur le goulot.', 'Celui qui fait tomber le palmier prend trois pénalités.']],
@@ -699,4 +702,4 @@ export const REGLES = [
   ['🪑', 'Chaises musicales', '6 à 20 joueurs, des chaises', ['Une chaise de moins que de joueurs, en cercle, dossiers vers l’intérieur. Lancez la musique et tournez autour.', 'Quand elle s’arrête, tout le monde s’assoit. Celui qui reste debout sort avec une chaise. À éviter si le sol glisse.']],
   ['👣', 'Samouraï', '6 à 20 joueurs, en cercle', ['Celui qui attaque lève les bras joints et les abat vers quelqu’un en criant « Ha ! ».', 'La cible lève les bras : « Hi ! ». Ses deux voisins font semblant de la couper : « Ho ! ». Puis la cible attaque à son tour.', 'Un retard ou un mauvais cri : éliminé.']],
   ['🗞️', 'L’objet interdit', 'Toute la soirée', ['Choisissez un mot ou un geste interdit pour la soirée : dire « non », croiser les jambes, dire un prénom…', 'Chacun porte trois pinces à linge. Si tu surprends quelqu’un, tu lui en prends une.', 'Celui qui en a le plus à la fin gagne.']],
-];
+]);

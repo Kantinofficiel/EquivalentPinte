@@ -1,4 +1,5 @@
 // Petits outils d'affichage partagés par app.js, chart.js et games.js.
+import { T } from './i18n.js';
 
 // Tout texte passe par des nœuds texte : un pseudo ne peut jamais devenir du HTML.
 export function h(tag, props = {}, ...kids) {
@@ -65,7 +66,7 @@ export function sheet(title, ...kids) {
   const d = h('dialog', { class: 'sheet', 'aria-label': title });
   d.append(h('div', { class: 'sheet-in' },
     h('div', { class: 'sheet-top' }, h('h2', {}, title),
-      h('button', { class: 'ic', type: 'button', 'aria-label': 'Fermer', onclick: () => d.close() }, icon('close'))),
+      h('button', { class: 'ic', type: 'button', 'aria-label': T('Fermer'), onclick: () => d.close() }, icon('close'))),
     ...flat(kids)));
   d.addEventListener('click', e => { if (e.target === d) d.close(); });
   d.addEventListener('close', () => {
@@ -103,7 +104,7 @@ function swipe(d) {
 export function ask(title, text, yes, run, safe) {
   const d = sheet(title, h('p', { class: 'muted' }, text),
     h('div', { class: 'row' },
-      h('button', { class: 'btn ghost', onclick: () => d.close() }, 'Annuler'),
+      h('button', { class: 'btn ghost', onclick: () => d.close() }, T('Annuler')),
       h('button', { class: 'btn' + (safe ? '' : ' danger'), onclick: () => { d.close(); run(); } }, yes)));
 }
 
@@ -144,7 +145,7 @@ export function banner(pic, title, text, run) {
   const hide = () => { el.classList.remove('on'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { try { el.hidePopover(); } catch {} }, 250); };
   fill(el, h('button', { class: 'banner-in', onclick: () => { hide(); run(); } }, pic,
     h('span', { class: 'grow' }, h('b', {}, title), h('small', {}, text))),
-    h('button', { class: 'ic', 'aria-label': 'Fermer la notification', onclick: hide }, icon('close')));
+    h('button', { class: 'ic', 'aria-label': T('Fermer la notification'), onclick: hide }, icon('close')));
   try { el.hidePopover(); el.showPopover(); } catch {}
   requestAnimationFrame(() => el.classList.add('on'));
   clearTimeout(bannerTimer);

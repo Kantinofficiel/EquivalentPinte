@@ -2,6 +2,7 @@
 // Étapes et positions sont des messages « on: geo ». La carte ne se charge qu'à l'ouverture.
 import { h, fill, toast, ask, avatar, icon } from './ui.js';
 import { sumEp, fmt1, when, clean, mark } from './logic.js';
+import { T, dn } from './i18n.js';
 
 const KEEP = 3 * 3600e3;
 const okPos = o => Number.isFinite(o?.lat) && Number.isFinite(o?.lng) && Math.abs(o.lat) <= 90 && Math.abs(o.lng) <= 180;
@@ -10,14 +11,14 @@ export function readGeo(msgs) {
   for (const m of msgs) {
     let o;
     try { o = JSON.parse(m.text); } catch { continue; }
-    if (okPos(o)) out.push({ id: m.id, by: m.by, msg: m, me: o.k === 'me', meet: o.k === 'meet', edited: !!o.e, live: Number.isFinite(o.l) ? o.l : 0, due: Number.isFinite(o.w) ? o.w : 0, name: String(o.n || 'Étape').slice(0, 60), lat: o.lat, lng: o.lng, t: Number.isFinite(o.t) ? Math.min(o.t, m.at) : m.at });
+    if (okPos(o)) out.push({ id: m.id, by: m.by, msg: m, me: o.k === 'me', meet: o.k === 'meet', edited: !!o.e, live: Number.isFinite(o.l) ? o.l : 0, due: Number.isFinite(o.w) ? o.w : 0, name: String(o.n || T('Étape')).slice(0, 60), lat: o.lat, lng: o.lng, t: Number.isFinite(o.t) ? Math.min(o.t, m.at) : m.at });
   }
   return out;
 }
 // Un verre compte pour l'étape où en était le groupe à ce moment-là.
 export function stopsOf(lobby, geo, drinks) {
   const start = lobby.start || lobby.at, list = geo.filter(g => !g.me && !g.meet).sort((a, b) => a.t - b.t).map(g => ({ ...g, drinks: [] }));
-  if (lobby.place || lobby.lat != null) list.unshift({ id: null, name: lobby.place || 'Point de départ', lat: lobby.lat, lng: lobby.lng, t: Math.min(start, list[0]?.t ?? start), drinks: [] });
+  if (lobby.place || lobby.lat != null) list.unshift({ id: null, name: lobby.place || T('Point de départ'), lat: lobby.lat, lng: lobby.lng, t: Math.min(start, list[0]?.t ?? start), drinks: [] });
   if (list.length) for (const d of drinks) (list.filter(s => s.t <= d.at).at(-1) || list[0]).drinks.push(d);
   return list;
 }
@@ -31,7 +32,7 @@ export const km = x => (x < 1 ? Math.round(x * 100) * 10 + '\u00a0m' : fmt1(x) +
 
 export const stopRows = (stops, tap, del) => h('ol', { class: 'list' }, stops.map((s, i) => h('li', { class: 'item' },
   h('button', { class: 'stop-go grow', disabled: !tap || !okPos(s), onclick: () => tap(s) }, h('span', { class: 'medal' }, i + 1),
-    h('span', { class: 'grow' }, h('b', {}, s.name), h('small', {}, [when(s.t), s.drinks.length ? `${s.drinks.length} verre${s.drinks.length > 1 ? 's' : ''}, ${fmt1(sumEp(s.drinks))}\u00a0EP` : 'aucun verre', okPos(s) ? null : 'sans position'].filter(Boolean).join(' · ')))),
+    h('span', { class: 'grow' }, h('b', {}, s.name), h('small', {}, [when(s.t), s.drinks.length ? T`${s.drinks.length} verre${s.drinks.length > 1 ? 's' : ''}, ${fmt1(sumEp(s.drinks))}\u00a0EP` : T('aucun verre'), okPos(s) ? null : T('sans position')].filter(Boolean).join(' · ')))),
   del && s.id && del(s))));
 
 let lib;
@@ -48,7 +49,7 @@ const locate = () => new Promise((ok, ko) => {
 // Le dernier rendez-vous encore d'actualité.
 export const meetOf = geo => geo.filter(g => g.meet).sort((a, b) => a.msg.at - b.msg.at).filter(g => Date.now() < (g.due ? g.due + 2 * 3600e3 : g.msg.at + 12 * 3600e3)).at(-1);
 const round = x => Math.round(x * 1e5) / 1e5;
-const since = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m}\u00a0min` : `il y a ${Math.floor(m / 60)}\u00a0h${m % 60 ? '\u00a0' + String(m % 60).padStart(2, '0') : ''}`; };
+const since = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return m < 1 ? T('à l’instant') : m < 60 ? T`il y a ${m}\u00a0min` : T`il y a ${Math.floor(m / 60)}\u00a0h${m % 60 ? '\u00a0' + String(m % 60).padStart(2, '0') : ''}`; };
 const route = p => `https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${p.lat},${p.lng}`;
 const link = (href, ...kids) => h('a', { href, target: '_blank', rel: 'noopener' }, ...kids);
 const LIGHT = 'ep2_map_light';
@@ -71,13 +72,13 @@ export function mapUI(c) {
   function mount(node) {
     leave();
     el = node;
-    box = h('div', { class: 'map' }, h('p', { class: 'boot' }, 'Chargement de la carte…'));
+    box = h('div', { class: 'map' }, h('p', { class: 'boot' }, T('Chargement de la carte…')));
     top = h('div', { class: 'f' });
     acts = h('div', { class: 'f' });
     list = h('div', { class: 'f' });
     fill(el, top, h('div', { class: 'mapwrap' }, box, h('div', { class: 'mapctl' },
-      ctl('＋', 'Zoomer', () => map?.zoomIn()), ctl('−', 'Dézoomer', () => map?.zoomOut()), ctl('◎', 'Me localiser sans partager', e => findMe(e.currentTarget)), ctl('⤢', 'Tout voir', fit)),
-      h('div', { class: 'mapctl left' }, ctl('◐', 'Carte claire ou sombre', () => { light = !light; box.classList.toggle('light', light); try { localStorage.setItem(LIGHT, light ? '1' : '0'); } catch {} }))), acts, list);
+      ctl('＋', T('Zoomer'), () => map?.zoomIn()), ctl('−', T('Dézoomer'), () => map?.zoomOut()), ctl('◎', T('Me localiser sans partager'), e => findMe(e.currentTarget)), ctl('⤢', T('Tout voir'), fit)),
+      h('div', { class: 'mapctl left' }, ctl('◐', T('Carte claire ou sombre'), () => { light = !light; box.classList.toggle('light', light); try { localStorage.setItem(LIGHT, light ? '1' : '0'); } catch {} }))), acts, list);
     box.classList.toggle('light', light);
   }
   const ctl = (t, label, run) => h('button', { type: 'button', 'aria-label': label, onclick: run }, t);
@@ -112,7 +113,7 @@ export function mapUI(c) {
       if (form) aim();
       else fit();
       go();
-    } catch { if (el === here) fill(box, h('p', { class: 'boot' }, 'La carte ne se charge pas. Vérifie ta connexion, puis reviens sur cet onglet.')); }
+    } catch { if (el === here) fill(box, h('p', { class: 'boot' }, T('La carte ne se charge pas. Vérifie ta connexion, puis reviens sur cet onglet.'))); }
   }
   const spots = () => [...stops().filter(okPos), ...people(), ...(!c.closed() && meetOf(c.geo()) ? [meetOf(c.geo())] : [])];
   function fit() {
@@ -139,10 +140,10 @@ export function mapUI(c) {
   const locate1 = async btn => {
     if (btn) btn.disabled = true;
     try { self = await locate(); drawSelf(); return self; }
-    catch { toast('Position refusée ou introuvable. Regarde les autorisations du navigateur.'); return null; }
+    catch { toast(T('Position refusée ou introuvable. Regarde les autorisations du navigateur.')); return null; }
     finally { if (btn) btn.disabled = false; }
   };
-  const drawSelf = () => { if (!map) return; selfLayer.clearLayers(); if (self) L.marker([self.lat, self.lng], { title: 'Toi', interactive: false, icon: L.divIcon({ className: 'pin-self', html: h('i'), iconSize: [20, 20] }) }).addTo(selfLayer); };
+  const drawSelf = () => { if (!map) return; selfLayer.clearLayers(); if (self) L.marker([self.lat, self.lng], { title: T('Toi'), interactive: false, icon: L.divIcon({ className: 'pin-self', html: h('i'), iconSize: [20, 20] }) }).addTo(selfLayer); };
   async function findMe(btn) {
     const p = await locate1(btn);
     if (!p) return;
@@ -163,7 +164,7 @@ export function mapUI(c) {
     await push(p, watch?.until);
     fitted = true;
     map?.setView([p.lat, p.lng], 16);
-    toast('Ta position est partagée avec la soirée.');
+    toast(T('Ta position est partagée avec la soirée.'));
   }
   async function startLive(btn) {
     const p = await locate1(btn);
@@ -181,7 +182,7 @@ export function mapUI(c) {
       watch.last = q;
       push(q, until);
     }, () => {}, { enableHighAccuracy: true, maximumAge: 30000 }) };
-    toast('En direct pendant 1 h, tant que l’appli reste ouverte.');
+    toast(T('En direct pendant 1 h, tant que l’appli reste ouverte.'));
     redraw(true);
   }
   function stopLive() {
@@ -198,7 +199,7 @@ export function mapUI(c) {
     drawActs();
     scrollTo({ top: 0, behavior: 'smooth' });
     aim();
-    if (!at) locate().then(p => { self = p; drawSelf(); if (!form || form.old) return; form.gps = p; if (!form.moved) { form.at = p; aim(); } }, () => { if (form) toast('Position introuvable : place le repère à la main.'); });
+    if (!at) locate().then(p => { self = p; drawSelf(); if (!form || form.old) return; form.gps = p; if (!form.moved) { form.at = p; aim(); } }, () => { if (form) toast(T('Position introuvable : place le repère à la main.')); });
   }
   function aim() {
     box.classList.add('aiming');
@@ -208,23 +209,23 @@ export function mapUI(c) {
   }
   function endForm() { form = null; box.classList.remove('aiming'); map?.invalidateSize(); redraw(true); }
   function drawForm() {
-    const f = form, name = h('input', { id: 'stop', maxlength: 60, autocomplete: 'off', placeholder: 'ex : Le Comptoir', value: f.old?.name || '' });
+    const f = form, name = h('input', { id: 'stop', maxlength: 60, autocomplete: 'off', placeholder: T('ex : Le Comptoir'), value: f.old?.name || '' });
     const kinds = h('div', { class: 'seg' }), more = h('div', { class: 'f' });
     const time = h('input', { id: 'meet-at', type: 'time', value: f.old?.due ? c.local(f.old.due).slice(11) : '' }), stamp = h('input', { id: 'stop-at', type: 'datetime-local', max: c.local(Date.now()), value: f.old ? c.local(f.old.t) : '' });
     const draw = () => {
-      if (!f.old) fill(kinds, [['stop', '🍻 Étape'], ['meet', '🚩 Rendez-vous']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(f.kind === v), onclick: () => { f.kind = v; draw(); } }, t)));
-      fill(more, f.kind === 'meet' ? [h('label', { for: 'meet-at' }, 'À quelle heure ? (facultatif)'), time]
-        : f.old ? [h('label', { for: 'stop-at' }, 'Arrivée'), stamp]
-          : [h('span', { class: 'lab' }, 'Vous y êtes depuis'), h('div', { class: 'seg since' }, [[0, 'Maintenant'], [30, '30 min'], [60, '1 h'], [120, '2 h']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(f.ago === v), onclick: () => { f.ago = v; draw(); } }, t)))]);
-      name.placeholder = f.kind === 'meet' ? 'ex : devant la gare' : 'ex : Le Comptoir';
+      if (!f.old) fill(kinds, [['stop', T('🍻 Étape')], ['meet', T('🚩 Rendez-vous')]].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(f.kind === v), onclick: () => { f.kind = v; draw(); } }, t)));
+      fill(more, f.kind === 'meet' ? [h('label', { for: 'meet-at' }, T('À quelle heure ? (facultatif)')), time]
+        : f.old ? [h('label', { for: 'stop-at' }, T('Arrivée')), stamp]
+          : [h('span', { class: 'lab' }, T('Vous y êtes depuis')), h('div', { class: 'seg since' }, [[0, T('Maintenant')], [30, '30 min'], [60, '1 h'], [120, '2 h']].map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(f.ago === v), onclick: () => { f.ago = v; draw(); } }, t)))]);
+      name.placeholder = f.kind === 'meet' ? T('ex : devant la gare') : T('ex : Le Comptoir');
     };
     fill(acts, h('form', { class: 'card', onsubmit: async e => {
       e.preventDefault();
       const n = clean(name.value, 60);
       if (!n) return name.focus();
       const p = map ? map.getCenter().wrap() : f.at;
-      if (!p) return toast('Il manque la position. Attends que la carte se charge.');
-      if (map && map.getZoom() < 9) return toast('Zoome d’abord sur l’endroit exact.');
+      if (!p) return toast(T('Il manque la position. Attends que la carte se charge.'));
+      if (map && map.getZoom() < 9) return toast(T('Zoome d’abord sur l’endroit exact.'));
       const o = { k: f.kind, n, lat: round(p.lat), lng: round(p.lng) };
       if (f.kind === 'meet') {
         o.t = Date.now();
@@ -238,59 +239,59 @@ export function mapUI(c) {
       const prev = f.old || (f.kind === 'meet' && c.geo().filter(g => g.meet && c.mineMsg(g.msg)).at(-1)) || null;
       endForm();
       fitted = true;
-      if (await c.send(o, prev?.msg)) toast(f.old ? `Modifié : ${n}.` : f.kind === 'meet' ? 'Rendez-vous donné, le groupe est prévenu.' : `Étape ajoutée : ${n}.`);
-    } }, h('p', { class: 'muted' }, 'Déplace la carte pour mettre le repère au bon endroit.'), !f.old && kinds,
-      h('div', { class: 'f' }, h('label', { for: 'stop' }, 'Nom du lieu'), name), more,
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost', onclick: endForm }, 'Annuler'), h('button', { class: 'btn' }, f.old ? 'Enregistrer' : 'Ajouter'))));
+      if (await c.send(o, prev?.msg)) toast(f.old ? T`Modifié : ${n}.` : f.kind === 'meet' ? T('Rendez-vous donné, le groupe est prévenu.') : T`Étape ajoutée : ${n}.`);
+    } }, h('p', { class: 'muted' }, T('Déplace la carte pour mettre le repère au bon endroit.')), !f.old && kinds,
+      h('div', { class: 'f' }, h('label', { for: 'stop' }, T('Nom du lieu')), name), more,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost', onclick: endForm }, T('Annuler')), h('button', { class: 'btn' }, f.old ? T('Enregistrer') : T('Ajouter')))));
     draw();
   }
 
   // ---------- dessin ----------
-  const delBtn = x => h('button', { class: 'ic small', 'aria-label': 'Supprimer l’étape ' + x.name, onclick: () => ask('Supprimer l’étape ?', `« ${x.name} » disparaîtra de la carte. Les verres restent.`, 'Supprimer', () => c.remove(x.msg)) }, icon('trash'));
+  const delBtn = x => h('button', { class: 'ic small', 'aria-label': T('Supprimer l’étape ') + x.name, onclick: () => ask(T('Supprimer l’étape ?'), T`« ${x.name} » disparaîtra de la carte. Les verres restent.`, T('Supprimer'), () => c.remove(x.msg)) }, icon('trash'));
   const canEdit = x => x.id && canAct() && c.mineMsg(x.msg);
   function drawPins() {
     layer.clearLayers();
     pins = new Map();
     const all = stops(), s = all.filter(okPos), meet = !c.closed() && meetOf(c.geo());
-    const pin = (id, p, opt, ...body) => pins.set(id, L.marker([p.lat, p.lng], opt).bindPopup(h('div', {}, ...body, h('p', { class: 'pop-act' }, link(route(p), 'Y aller'),
-      canEdit(p) && !p.me && h('button', { class: 'link', onclick: () => { map.closePopup(); edit(p, p); } }, 'Modifier')))).addTo(layer));
+    const pin = (id, p, opt, ...body) => pins.set(id, L.marker([p.lat, p.lng], opt).bindPopup(h('div', {}, ...body, h('p', { class: 'pop-act' }, link(route(p), T('Y aller')),
+      canEdit(p) && !p.me && h('button', { class: 'link', onclick: () => { map.closePopup(); edit(p, p); } }, T('Modifier'))))).addTo(layer));
     if (s.length > 1) L.polyline(s.map(x => [x.lat, x.lng]), { color: '#fbbf24', weight: 4, opacity: 0.85, dashArray: '2 9' }).addTo(layer);
     for (const x of s) {
       const n = new Map();
       x.drinks.forEach(d => { const t = d.name.replace(/ \([^)]*\)$/, ''); n.set(t, (n.get(t) || 0) + 1); });
       pin(x.id || 'start', x, { title: x.name, icon: L.divIcon({ className: 'pin-stop' + (x === s.at(-1) ? ' now' : ''), html: h('span', {}, all.indexOf(x) + 1), iconSize: [34, 34] }) },
-        h('b', {}, x.name), h('p', {}, `${when(x.t)} · ${x.drinks.length ? `${x.drinks.length} verre${x.drinks.length > 1 ? 's' : ''}, ${fmt1(sumEp(x.drinks))}\u00a0EP` : 'aucun verre'}`),
-        n.size > 0 && h('p', {}, [...n].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, k]) => `${k} × ${t}`).join(', ')));
+        h('b', {}, x.name), h('p', {}, `${when(x.t)} · ${x.drinks.length ? T`${x.drinks.length} verre${x.drinks.length > 1 ? 's' : ''}, ${fmt1(sumEp(x.drinks))}\u00a0EP` : T('aucun verre')}`),
+        n.size > 0 && h('p', {}, [...n].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, k]) => `${k} × ${dn(t)}`).join(', ')));
     }
-    if (meet) pin(meet.id, meet, { title: 'Rendez-vous', zIndexOffset: 700, icon: L.divIcon({ className: 'pin-meet', html: h('span', {}, '🚩'), iconSize: [40, 40], iconAnchor: [12, 36] }) }, h('b', {}, meet.name), h('p', {}, `Rendez-vous${meet.due ? ' à ' + when(meet.due) : ''}, donné par ${c.name(meet.by)}`));
-    for (const p of people()) pin(p.id, p, { title: c.name(p.by), zIndexOffset: 500, icon: L.divIcon({ className: 'pin-me' + (p.live > Date.now() ? ' live' : ''), html: h('div', {}, avatar(c.member(p.by)), h('em', {}, p.by === c.me() ? 'Toi' : c.name(p.by))), iconSize: [40, 40] }) },
-      h('b', {}, c.name(p.by)), h('p', {}, (p.live > Date.now() ? 'En direct, vu ' : 'Vu ') + since(p.t)));
+    if (meet) pin(meet.id, meet, { title: T('Rendez-vous'), zIndexOffset: 700, icon: L.divIcon({ className: 'pin-meet', html: h('span', {}, '🚩'), iconSize: [40, 40], iconAnchor: [12, 36] }) }, h('b', {}, meet.name), h('p', {}, T`Rendez-vous${meet.due ? T(' à ') + when(meet.due) : ''}, donné par ${c.name(meet.by)}`));
+    for (const p of people()) pin(p.id, p, { title: c.name(p.by), zIndexOffset: 500, icon: L.divIcon({ className: 'pin-me' + (p.live > Date.now() ? ' live' : ''), html: h('div', {}, avatar(c.member(p.by)), h('em', {}, p.by === c.me() ? T('Toi') : c.name(p.by))), iconSize: [40, 40] }) },
+      h('b', {}, c.name(p.by)), h('p', {}, (p.live > Date.now() ? T('En direct, vu ') : T('Vu ')) + since(p.t)));
   }
   function drawTop() {
     const m = !c.closed() && meetOf(c.geo());
     fill(top, m && !form && h('div', { class: 'card meet' }, h('button', { class: 'stop-go grow', onclick: () => focus(m) }, h('span', { class: 'emo', 'aria-hidden': 'true' }, '🚩'),
-      h('span', { class: 'grow' }, h('b', {}, m.name), h('small', {}, [`Rendez-vous${m.due ? ' à ' + when(m.due) : ''}`, far(m) && 'à ' + far(m)].filter(Boolean).join(' · ')))),
-      link(route(m), 'Y aller'), c.canDelete(m.msg) && h('button', { class: 'ic small', 'aria-label': 'Annuler le rendez-vous', onclick: () => ask('Annuler le rendez-vous ?', `« ${m.name} » disparaîtra de la carte pour tout le monde.`, 'Annuler le rendez-vous', () => c.remove(m.msg)) }, icon('trash'))));
+      h('span', { class: 'grow' }, h('b', {}, m.name), h('small', {}, [T`Rendez-vous${m.due ? T(' à ') + when(m.due) : ''}`, far(m) && T('à ') + far(m)].filter(Boolean).join(' · ')))),
+      link(route(m), T('Y aller')), c.canDelete(m.msg) && h('button', { class: 'ic small', 'aria-label': T('Annuler le rendez-vous'), onclick: () => ask(T('Annuler le rendez-vous ?'), T`« ${m.name} » disparaîtra de la carte pour tout le monde.`, T('Annuler le rendez-vous'), () => c.remove(m.msg)) }, icon('trash'))));
   }
   function drawActs() {
     if (form) return drawForm();
     if (!canAct()) return fill(acts);
     const own = myShare(), others = people().filter(p => p.by !== c.me()).sort((a, b) => b.t - a.t);
-    fill(acts, h('div', { class: 'grid' }, h('button', { class: 'btn', onclick: () => edit() }, 'Ajouter un lieu'), h('button', { class: 'btn ghost', onclick: e => shareOnce(e.currentTarget) }, own ? 'Actualiser' : 'Je suis là')),
-      own ? h('p', { class: 'muted share' }, watch ? `Ta position est en direct jusqu’à ${when(watch.until)}. ` : `Ta position est partagée, ${since(own.t)}. `,
-        watch ? h('button', { class: 'link', onclick: () => { stopLive(); redraw(true); } }, 'Arrêter le direct') : h('button', { class: 'link', onclick: e => startLive(e.currentTarget) }, 'En direct 1 h'), h('button', { class: 'link', onclick: unshare }, 'Me retirer'))
-        : h('p', { class: 'muted' }, '« Je suis là » montre ta position à la soirée, une seule fois. Elle s’efface après 3 h.'),
-      others.length > 0 ? h('div', { class: 'people where' }, others.map(p => h('button', { class: 'chip', onclick: () => focus(p) }, avatar(c.member(p.by)), h('span', {}, h('b', {}, c.name(p.by)), h('small', {}, [p.live > Date.now() ? 'en direct' : since(p.t), far(p)].filter(Boolean).join(' · '))))))
-        : c.members().length > 1 && h('button', { class: 'link left', onclick: c.askWhere }, 'Demander au groupe où il est'));
+    fill(acts, h('div', { class: 'grid' }, h('button', { class: 'btn', onclick: () => edit() }, T('Ajouter un lieu')), h('button', { class: 'btn ghost', onclick: e => shareOnce(e.currentTarget) }, own ? T('Actualiser') : T('Je suis là'))),
+      own ? h('p', { class: 'muted share' }, watch ? T`Ta position est en direct jusqu’à ${when(watch.until)}. ` : T`Ta position est partagée, ${since(own.t)}. `,
+        watch ? h('button', { class: 'link', onclick: () => { stopLive(); redraw(true); } }, T('Arrêter le direct')) : h('button', { class: 'link', onclick: e => startLive(e.currentTarget) }, T('En direct 1 h')), h('button', { class: 'link', onclick: unshare }, T('Me retirer')))
+        : h('p', { class: 'muted' }, T('« Je suis là » montre ta position à la soirée, une seule fois. Elle s’efface après 3 h.')),
+      others.length > 0 ? h('div', { class: 'people where' }, others.map(p => h('button', { class: 'chip', onclick: () => focus(p) }, avatar(c.member(p.by)), h('span', {}, h('b', {}, c.name(p.by)), h('small', {}, [p.live > Date.now() ? T('en direct') : since(p.t), far(p)].filter(Boolean).join(' · '))))))
+        : c.members().length > 1 && h('button', { class: 'link left', onclick: c.askWhere }, T('Demander au groupe où il est')));
   }
   function drawList() {
     const s = stops(), d = walked(s);
     const near = q => () => { const p = map && map.getZoom() > 9 ? map.getCenter().wrap() : self || spots().at(-1); open(p ? `https://www.google.com/maps/search/${encodeURIComponent(q)}/@${round(p.lat)},${round(p.lng)},16z` : `https://www.google.com/maps/search/${encodeURIComponent(q)}`, '_blank', 'noopener'); };
-    fill(list, !c.closed() && h('section', { class: 'f' }, h('h2', { class: 'sec' }, 'Autour d’ici'), h('div', { class: 'people near' }, [['🍺', 'Bars', 'bar'], ['🍕', 'Manger', 'restaurant ouvert'], ['🚻', 'Toilettes', 'toilettes publiques'], ['🚇', 'Transports', 'station de métro ou bus'], ['🚕', 'Taxis', 'station de taxi'], ['💊', 'Pharmacie', 'pharmacie de garde']].map(([e, t, q]) =>
+    fill(list, !c.closed() && h('section', { class: 'f' }, h('h2', { class: 'sec' }, T('Autour d’ici')), h('div', { class: 'people near' }, [['🍺', T('Bars'), 'bar'], ['🍕', T('Manger'), T('restaurant ouvert')], ['🚻', T('Toilettes'), T('toilettes publiques')], ['🚇', T('Transports'), T('station de métro ou bus')], ['🚕', T('Taxis'), T('station de taxi')], ['💊', T('Pharmacie'), T('pharmacie de garde')]].map(([e, t, q]) =>
       h('button', { class: 'chip', onclick: near(q) }, h('span', { 'aria-hidden': 'true' }, e), t)))),
-      h('section', { class: 'f' }, h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, 'Les étapes'), d > 0.05 && h('span', { class: 'muted' }, km(d) + ' à vol d’oiseau')),
-        s.length ? stopRows(s, focus, x => [canEdit(x) && h('button', { class: 'ic small', 'aria-label': 'Modifier l’étape ' + x.name, onclick: () => edit(x, x) }, icon('pen')), c.canDelete(x.msg) && delBtn(x)])
-          : h('p', { class: 'empty' }, 'Aucune étape pour l’instant. Ajoute le bar où vous êtes : les verres suivants seront comptés à cet endroit.')));
+      h('section', { class: 'f' }, h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, T('Les étapes')), d > 0.05 && h('span', { class: 'muted' }, km(d) + T(' à vol d’oiseau'))),
+        s.length ? stopRows(s, focus, x => [canEdit(x) && h('button', { class: 'ic small', 'aria-label': T('Modifier l’étape ') + x.name, onclick: () => edit(x, x) }, icon('pen')), c.canDelete(x.msg) && delBtn(x)])
+          : h('p', { class: 'empty' }, T('Aucune étape pour l’instant. Ajoute le bar où vous êtes : les verres suivants seront comptés à cet endroit.'))));
   }
   function redraw(force) {
     if (!visible()) return;

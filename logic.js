@@ -1,4 +1,5 @@
 // Calculs et données fixes, sans affichage.
+import { T } from './i18n.js';
 
 // Une pinte de 50 cl à 10 % vaut 10 EP, donc 1 EP = 0,5 cl d'alcool pur.
 export const PURE_CL_PER_EP = 0.5;
@@ -14,30 +15,30 @@ export const DRINKS = [
 ];
 
 export const RATIOS = [
-  { text: '1:4', label: 'Léger', factor: 1 / 5 },
-  { text: '1:3', label: 'Moyen', factor: 1 / 4 },
-  { text: '1:2', label: 'Fort', factor: 1 / 3 },
-  { text: '1:1', label: 'Chargé', factor: 1 / 2 },
+  { text: '1:4', label: T('Léger'), factor: 1 / 5 },
+  { text: '1:3', label: T('Moyen'), factor: 1 / 4 },
+  { text: '1:2', label: T('Fort'), factor: 1 / 3 },
+  { text: '1:1', label: T('Chargé'), factor: 1 / 2 },
 ];
 
 export const TIERS = [
-  { max: 5, emoji: '🌱', title: 'Frais', color: '#34d399' },
-  { max: 10, emoji: '😏', title: 'Pompette', color: '#60a5fa' },
-  { max: 20, emoji: '🥳', title: 'Bien entamé(e)', color: '#fbbf24' },
-  { max: 30, emoji: '🤪', title: 'Complètement cuit(e)', color: '#fb923c' },
-  { max: 40, emoji: '🚨', title: 'Blackout imminent', color: '#f87171' },
-  { max: 50, emoji: '🧘', title: 'Philosophe du trottoir', color: '#c084fc' },
-  { max: 60, emoji: '👽', title: 'En comm. avec les aliens', color: '#a5b4fc' },
-  { max: 70, emoji: '👻', title: 'Légende urbaine / fantôme', color: '#f472b6' },
-  { max: Infinity, emoji: '📞', title: 'A appelé son ex à 4h du mat', color: '#fda4af' },
+  { max: 5, emoji: '🌱', title: T('Frais'), color: '#34d399' },
+  { max: 10, emoji: '😏', title: T('Pompette'), color: '#60a5fa' },
+  { max: 20, emoji: '🥳', title: T('Bien entamé(e)'), color: '#fbbf24' },
+  { max: 30, emoji: '🤪', title: T('Complètement cuit(e)'), color: '#fb923c' },
+  { max: 40, emoji: '🚨', title: T('Blackout imminent'), color: '#f87171' },
+  { max: 50, emoji: '🧘', title: T('Philosophe du trottoir'), color: '#c084fc' },
+  { max: 60, emoji: '👽', title: T('En comm. avec les aliens'), color: '#a5b4fc' },
+  { max: 70, emoji: '👻', title: T('Légende urbaine / fantôme'), color: '#f472b6' },
+  { max: Infinity, emoji: '📞', title: T('A appelé son ex à 4h du mat'), color: '#fda4af' },
 ];
 
 export const ep = (vol, abv) => (vol * abv) / 50;
 export const sumEp = drinks => drinks.reduce((s, d) => s + ep(d.vol, d.abv), 0);
 export const tierOf = v => TIERS.find(t => v <= t.max + 1e-9);
 
-const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
-const nf1 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf = new Intl.NumberFormat(T('fr-FR'), { maximumFractionDigits: 2 });
+const nf1 = new Intl.NumberFormat(T('fr-FR'), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 export const fmt = n => nf.format(n);
 export const fmt1 = n => nf1.format(Math.round(n * 1000) / 1000);
 
@@ -71,7 +72,7 @@ export function ranking(members, drinks) {
 }
 
 // Formats gardés en mémoire : les recréer à chaque date ralentissait l'affichage.
-const HM = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }), DMON = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
+const HM = new Intl.DateTimeFormat(T('fr-FR'), { hour: '2-digit', minute: '2-digit' }), DMON = new Intl.DateTimeFormat(T('fr-FR'), { day: 'numeric', month: 'short' });
 // Empreinte courte d'une longue chaîne (photo), calculée une seule fois par photo.
 const marks = new Map();
 export function mark(s) {
@@ -91,12 +92,12 @@ export const when = (at, now = Date.now()) => (now - at < 20 * 3600e3 ? '' : DMO
 
 // Formule de Widmark : grammes d'alcool / (coefficient × poids). k = coefficient × poids, en kg.
 export const LEVELS = [
-  { lvl: 1, emoji: '🐣', title: 'Petit joueur', burn: 0.10 },
-  { lvl: 2, emoji: '🙂', title: 'Occasionnel', burn: 0.12 },
-  { lvl: 3, emoji: '🍻', title: 'Bon vivant', burn: 0.135 },
-  { lvl: 4, emoji: '🏆', title: 'Alcoolo assumé', burn: 0.15 },
+  { lvl: 1, emoji: '🐣', title: T('Petit joueur'), burn: 0.10 },
+  { lvl: 2, emoji: '🙂', title: T('Occasionnel'), burn: 0.12 },
+  { lvl: 3, emoji: '🍻', title: T('Bon vivant'), burn: 0.135 },
+  { lvl: 4, emoji: '🏆', title: T('Alcoolo assumé'), burn: 0.15 },
 ];
-export const SEXES = { h: 'Homme', f: 'Femme', x: 'Autre' };
+export const SEXES = { h: T('Homme'), f: T('Femme'), x: T('Autre') };
 
 // Profil → paramètres du calcul. Ce qui manque prend une valeur moyenne.
 export function bodyOf({ sex, age, kg, lvl } = {}) {
@@ -123,14 +124,14 @@ export const grams = d => d.vol * 10 * (d.abv / 100) * 0.8;
 
 // Repères d'état, en g/L, d'après le Manuel MSD, et un cours de médecine légale (Sétif) pour le palier 2. Ils varient beaucoup d'une personne à l'autre.
 export const ZONES = [
-  { from: 0, emoji: '🌱', name: 'Sobre ou presque', text: 'peu d’effets ressentis' },
-  { from: 0.2, emoji: '😌', name: 'Détendu, moins vif', text: 'légère somnolence, conduite déjà perturbée' },
-  { from: 0.5, emoji: '🥴', name: 'Jugement altéré', text: 'gestes nettement moins précis' },
-  { from: 1, emoji: '🤪', name: 'Ça titube', text: 'paroles confuses, plus d’inhibition, trous de mémoire' },
-  { from: 1.5, emoji: '😵', name: 'Confusion', text: 'réactions lentes, amorphe : gardez un œil dessus' },
-  { from: 2, emoji: '🤢', name: 'Nausées', text: 'désorienté, vomissements possibles : ne le laissez pas seul' },
-  { from: 3, emoji: '🚑', name: 'Perte de conscience', text: 'fréquente à ce niveau : appelez le 15 ou le 112' },
-  { from: 4, emoji: '☠️', name: 'Danger de mort', text: 'appelez le 15 ou le 112 tout de suite' },
+  { from: 0, emoji: '🌱', name: T('Sobre ou presque'), text: T('peu d’effets ressentis') },
+  { from: 0.2, emoji: '😌', name: T('Détendu, moins vif'), text: T('légère somnolence, conduite déjà perturbée') },
+  { from: 0.5, emoji: '🥴', name: T('Jugement altéré'), text: T('gestes nettement moins précis') },
+  { from: 1, emoji: '🤪', name: T('Ça titube'), text: T('paroles confuses, plus d’inhibition, trous de mémoire') },
+  { from: 1.5, emoji: '😵', name: T('Confusion'), text: T('réactions lentes, amorphe : gardez un œil dessus') },
+  { from: 2, emoji: '🤢', name: T('Nausées'), text: T('désorienté, vomissements possibles : ne le laissez pas seul') },
+  { from: 3, emoji: '🚑', name: T('Perte de conscience'), text: T('fréquente à ce niveau : appelez le 15 ou le 112') },
+  { from: 4, emoji: '☠️', name: T('Danger de mort'), text: T('appelez le 15 ou le 112 tout de suite') },
 ];
 export const zoneOf = v => ZONES.findLast ? ZONES.findLast(z => v >= z.from) : [...ZONES].reverse().find(z => v >= z.from);
 

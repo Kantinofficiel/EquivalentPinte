@@ -2,6 +2,7 @@
 import { h, fill, svg, avatar } from './ui.js';
 import { bacCurve, bodyOf, STEP, ZONES, zoneOf, fmt, fmt1, ep, TIERS, tierOf, DRINKS, hm } from './logic.js';
 import { CATALOG } from './catalog.js';
+import { T, dn, comma } from './i18n.js';
 
 // Une couleur par personne, dans un ordre fixe. À partir de 12, deux couleurs peuvent se ressembler :
 // les prénoms au bout des courbes, la lecture au doigt et le filtre font la différence.
@@ -14,7 +15,7 @@ const bands = {
   bac: ZONES.map((z, i) => ({ ...z, color: TINT[i] })),
   ep: TIERS.map((t, i) => ({ from: i ? TIERS[i - 1].max : 0, emoji: t.emoji, name: t.title, color: t.color })),
 };
-export const g2 = n => n.toFixed(2).replace('.', ',');
+export const g2 = n => comma(n.toFixed(2));
 
 const ICONS = new Map([...CATALOG, ...DRINKS].map(d => [d.name, d.icon]));
 const iconOf = x => x.icon || ICONS.get(x.name) || ICONS.get(x.name.replace(/ \([^)]*\)$/, '')) || '🍹';
@@ -66,9 +67,9 @@ export function curves(box, props) {
   const { members, drinks, foods, pees, start, me, focus, span, metric = 'bac', onMetric, only = [], onOnly, onFocus, onSpan, onProfile } = props;
   const now = Date.now(), isEp = metric === 'ep', unit = isEp ? 'EP' : 'g/L', show = isEp ? fmt1 : g2, BANDS = bands[metric];
   const bandOf = v => (isEp ? BANDS[TIERS.indexOf(tierOf(v))] : zoneOf(v));
-  const pick = h('div', { class: 'seg', role: 'group', 'aria-label': 'Que montrer' }, [['bac', 'Alcoolémie'], ['ep', 'EP cumulés']].map(([v, t]) => h('button', { 'aria-pressed': String(metric === v), onclick: () => onMetric(v) }, t)));
+  const pick = h('div', { class: 'seg', role: 'group', 'aria-label': T('Que montrer') }, [['bac', T('Alcoolémie')], ['ep', T('EP cumulés')]].map(([v, t]) => h('button', { 'aria-pressed': String(metric === v), onclick: () => onMetric(v) }, t)));
   if (!drinks.length) {
-    fill(box, h('p', { class: 'empty' }, 'Les courbes apparaîtront au premier verre.'));
+    fill(box, h('p', { class: 'empty' }, T('Les courbes apparaîtront au premier verre.')));
     return;
   }
 
@@ -125,23 +126,23 @@ export function curves(box, props) {
   const cur = at(star, stop), zone = bandOf(cur);
   const mineDrinks = own(drinks, star.m), lastOwn = Math.max(...mineDrinks.map(d => d.at));
   const soon = past || isEp ? cur : bacCurve(own(drinks, star.m), bodyOf(star.m), stop, stop + 15 * 60e3, own(foods, star.m)).at(-1)[1];
-  const trend = isEp ? (mineDrinks.length ? `${mineDrinks.length} verre${mineDrinks.length > 1 ? 's' : ''}, le dernier à ${hm(lastOwn)}` : 'Pas encore un verre') : past ? 'Soirée terminée' : soon > cur + 0.01 ? '↗ Ça monte encore' : cur > 0.01 ? '↘ Ça redescend' : 'Rien dans le sang';
+  const trend = isEp ? (mineDrinks.length ? T`${mineDrinks.length} verre${mineDrinks.length > 1 ? 's' : ''}, le dernier à ${hm(lastOwn)}` : T('Pas encore un verre')) : past ? T('Soirée terminée') : soon > cur + 0.01 ? T('↗ Ça monte encore') : cur > 0.01 ? T('↘ Ça redescend') : T('Rien dans le sang');
   const hero = h('section', { class: 'card now' },
     avatar(star.m, 'mid'),
-    h('div', { class: 'grow' }, h('h2', {}, star.m.name, star.mine && h('em', {}, 'toi')),
+    h('div', { class: 'grow' }, h('h2', {}, star.m.name, star.mine && h('em', {}, T('toi'))),
       h('p', {}, `${zone.emoji} ${zone.name}`), h('small', {}, trend)),
     h('p', { class: 'now-v' }, h('b', {}, show(cur)), h('small', {}, unit)));
 
   // ---------- graphique ----------
   const names = !ahead && series.length > 1 && series.length <= 8;
-  const W = Math.max(280, box.clientWidth - 20), H = 360, L = 34, R = names ? 58 : 10, T = 12, B = 58;
+  const W = Math.max(280, box.clientWidth - 20), H = 360, L = 34, R = names ? 58 : 10, TOP = 12, B = 58;
   const top = Math.max(isEp ? 6 : 1, ...series.flatMap(s => [...s.pts, ...(s.next || [])].map(p => p[1])), ...(next ? next.hi.map(p => p[1]) : []));
   const stepY = isEp ? [1, 2, 5, 10, 20, 50, 100].find(s => top / s <= 7) || 200 : [0.25, 0.5, 1, 2].find(s => top / s <= 6) || 2;
   const maxY = Math.ceil(top / stepY - 1e-9) * stepY;
   const X = t => L + (t - from) / (to - from) * (W - L - R);
-  const Y = v => H - B - v / maxY * (H - T - B);
+  const Y = v => H - B - v / maxY * (H - TOP - B);
 
-  const el = svg('svg', { class: 'chart', viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': `${isEp ? 'EP cumulés' : 'Alcoolémie estimée'} de chaque personne au fil de la soirée, valeurs dans la liste en dessous` });
+  const el = svg('svg', { class: 'chart', viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': T`${isEp ? T('EP cumulés') : T('Alcoolémie estimée')} de chaque personne au fil de la soirée, valeurs dans la liste en dessous` });
   // Bandes de repère : plus c'est haut, plus c'est rouge. Le nom s'affiche si la bande est assez haute.
   BANDS.forEach((z, i) => {
     if (z.from >= maxY) return;
@@ -159,7 +160,7 @@ export function curves(box, props) {
   const d0 = new Date(from); d0.setHours(0, 0, 0, 0);
   for (let t = d0.getTime(); t <= to; t += every * 3600e3)
     if (t >= from && X(t) > L + 8 && X(t) < W - 18)
-      el.append(svg('line', { x1: X(t), x2: X(t), y1: T, y2: H - B, class: 'grid-l' }), svg('text', { x: X(t), y: H - 6, 'text-anchor': 'middle' }, hm(t)));
+      el.append(svg('line', { x1: X(t), x2: X(t), y1: TOP, y2: H - B, class: 'grid-l' }), svg('text', { x: X(t), y: H - 6, 'text-anchor': 'middle' }, hm(t)));
 
   // Frise : ce que la personne détaillée a bu, mangé et… évacué.
   const events = [...own(drinks, star.m), ...own(foods, star.m), ...own(pees, star.m)].filter(x => x.at >= from && x.at <= stop).sort((a, b) => a.at - b.at);
@@ -174,8 +175,8 @@ export function curves(box, props) {
   const path = pts => pts.map(([t, v], i) => (i ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(v).toFixed(1)).join('');
   if (next) {
     el.append(svg('path', { d: path(next.hi) + path([...next.lo].reverse()).replace('M', 'L') + 'Z', class: 'fan', fill: star.color }),
-      svg('line', { x1: X(stop), x2: X(stop), y1: T, y2: H - B, class: 'cross' }),
-      svg('text', { x: X(stop) + 5, y: T + 11, class: 'peak-t' }, 'maintenant'));
+      svg('line', { x1: X(stop), x2: X(stop), y1: TOP, y2: H - B, class: 'cross' }),
+      svg('text', { x: X(stop) + 5, y: TOP + 11, class: 'peak-t' }, T('maintenant')));
   }
 
   // Surface colorée sous la courbe de la personne détaillée.
@@ -196,7 +197,7 @@ export function curves(box, props) {
   const peakOf = s => s.pts.reduce((a, p) => (p[1] > a[1] ? p : a), [from, 0]);
   const pk = peakOf(star);
   if (!isEp && !ahead && pk[1] > 0.05 && stop - pk[0] > 2 * STEP) el.append(svg('circle', { cx: X(pk[0]), cy: Y(pk[1]), r: 5, class: 'peak', stroke: star.color }),
-    svg('text', { x: Math.min(W - R - 24, Math.max(L + 26, X(pk[0]))), y: Math.max(T + 10, Y(pk[1]) - 10), 'text-anchor': 'middle', class: 'peak-t' }, 'pic ' + g2(pk[1])));
+    svg('text', { x: Math.min(W - R - 24, Math.max(L + 26, X(pk[0]))), y: Math.max(TOP + 10, Y(pk[1]) - 10), 'text-anchor': 'middle', class: 'peak-t' }, 'pic ' + g2(pk[1])));
   // Prénoms au bout des lignes, écartés pour ne pas se chevaucher.
   if (names) {
     const tags = series.map(s => ({ s, y: Y(at(s, stop)) })).sort((a, b) => a.y - b.y);
@@ -211,7 +212,7 @@ export function curves(box, props) {
   }
 
   // ---------- lecture au doigt ----------
-  const cross = svg('line', { y1: T, y2: H - B, class: 'cross', visibility: 'hidden' });
+  const cross = svg('line', { y1: TOP, y2: H - B, class: 'cross', visibility: 'hidden' });
   const dots = series.map(s => svg('circle', { r: 4.5, fill: s.color, class: 'pt', visibility: 'hidden' }));
   el.append(cross, ...dots);
   const tip = h('div', { class: 'tip', hidden: true });
@@ -227,11 +228,11 @@ export function curves(box, props) {
       return { s, v };
     }).sort((a, b) => b.v - a.v);
     const near = groups.filter(g => Math.abs(g.px - X(t)) < 13).flatMap(g => g.list);
-    fill(tip, h('b', {}, hm(t) + (t > stop + 60e3 ? ' · projection' : '')),
+    fill(tip, h('b', {}, hm(t) + (t > stop + 60e3 ? T(' · projection') : '')),
       rows.slice(0, 6).map(({ s, v }) => h('p', { class: s === star ? 'on' : null }, h('i', { class: 'key', style: { background: s.color } }), h('span', { class: 'grow' }, s.m.name), show(v))),
-      rows.length > 6 && h('small', {}, `et ${rows.length - 6} autres`),
-      h('small', {}, `${star.m.name} : ${bandOf(at(star, t)).name}`),
-      near.slice(0, 3).map(x => h('small', {}, `${iconOf(x)} ${x.name}`)));
+      rows.length > 6 && h('small', {}, T`et ${rows.length - 6} autres`),
+      h('small', {}, T`${star.m.name} : ${bandOf(at(star, t)).name}`),
+      near.slice(0, 3).map(x => h('small', {}, `${iconOf(x)} ${dn(x.name)}`)));
     // Du côté opposé au doigt, pour ne pas être caché.
     const left = X(t) > L + (W - L - R) / 2;
     tip.style.left = left ? '12px' : 'auto';
@@ -252,31 +253,31 @@ export function curves(box, props) {
     const v = at(s, stop), z = bandOf(v), k = own(drinks, s.m).length;
     return h('li', {}, h('button', { class: 'item', 'aria-pressed': String(s.m.id === strong), onclick: () => onFocus(s.m.id === strong ? null : s.m.id) },
       h('i', { class: 'key', style: { background: s.color } }), avatar(s.m),
-      h('span', { class: 'grow' }, h('b', {}, s.m.name, s.mine && h('em', {}, 'toi')),
-        h('small', {}, `${z.emoji} ${z.name}`), h('small', {}, isEp ? `${k} verre${k > 1 ? 's' : ''}` : `Pic : ${g2(peakOf(s)[1])}${s.m.kg ? '' : ' · poids non indiqué'}`)),
+      h('span', { class: 'grow' }, h('b', {}, s.m.name, s.mine && h('em', {}, T('toi'))),
+        h('small', {}, `${z.emoji} ${z.name}`), h('small', {}, isEp ? T`${k} verre${k > 1 ? 's' : ''}` : T`Pic : ${g2(peakOf(s)[1])}${s.m.kg ? '' : T(' · poids non indiqué')}`)),
       h('span', { class: 'val' }, h('b', {}, show(v)), ' ' + unit)));
   });
 
   fill(box, pick, hero,
-    !past && (!isEp || spans.length > 0) && h('div', { class: 'seg' }, [[null, 'Soirée'], ...spans.reverse().map(x => [x, x + '\u00a0h']), ...(isEp ? [] : [['next', 'Projection']])].map(([v, t]) =>
+    !past && (!isEp || spans.length > 0) && h('div', { class: 'seg' }, [[null, T('Soirée')], ...spans.reverse().map(x => [x, x + T('\u00a0h')]), ...(isEp ? [] : [['next', T('Projection')]])].map(([v, t]) =>
       h('button', { 'aria-pressed': String(v === (ahead ? 'next' : zoom)), onclick: () => onSpan(v) }, t))),
-    crew.length > 1 && h('div', { class: 'crew names', role: 'group', 'aria-label': 'Filtrer par personne' },
-      h('button', { class: 'chip', 'aria-pressed': String(!kept.length), onclick: () => onOnly([]) }, 'Tous'),
+    crew.length > 1 && h('div', { class: 'crew names', role: 'group', 'aria-label': T('Filtrer par personne') },
+      h('button', { class: 'chip', 'aria-pressed': String(!kept.length), onclick: () => onOnly([]) }, T('Tous')),
       crew.map(({ m, color }) => h('button', { class: 'chip', 'aria-pressed': String(kept.includes(m.id)), onclick: () => onOnly(kept.includes(m.id) ? kept.filter(x => x !== m.id) : [...kept, m.id]) }, h('i', { class: 'key', style: { background: color } }), h('span', {}, m.name)))),
     h('div', { class: 'card chartcard' }, el, tip,
-      h('p', { class: 'hint' }, 'Glisse le doigt pour lire une heure précise.')),
-    next && h('section', { class: 'card' }, h('h2', {}, star.mine ? 'Si tu t’arrêtes maintenant' : `Si ${star.m.name} s’arrête maintenant`),
-      cur < 0.01 && next.peak[1] < 0.01 ? h('p', {}, 'Rien à éliminer pour l’instant.') : [
-        h('p', {}, next.peak[0] > stop + 2 * STEP ? `↗ Pic d’environ ${g2(next.peak[1])}\u00a0g/L vers ${hm(next.peak[0])}.` : '↘ Le pic est passé.'),
-        h('p', {}, 'Retour à zéro ', h('b', {}, `entre ${half(next.fast)} et ${half(next.slow)}`), next.slow - stop > 20 * 3600e3 ? ', le lendemain ou plus tard.' : '.')],
-      h('p', { class: 'muted' }, 'Un verre de plus repousse tout. Cette fourchette ne dit pas quand tu peux reprendre le volant.')),
-    !isEp && h('p', { class: 'note' }, 'Estimation très approximative. Ne t’en sers jamais pour savoir si tu peux conduire. Si quelqu’un ne se réveille pas ou respire mal : 15 ou 112.'),
-    h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, past ? `Fin de soirée, ${hm(stop)}` : `Maintenant, ${hm(stop)}`),
-      strong || kept.length ? h('button', { class: 'link', onclick: () => { onOnly([]); onFocus(null); } }, 'Tout afficher') : series.length > 1 && h('span', { class: 'muted' }, 'Touche un nom')),
+      h('p', { class: 'hint' }, T('Glisse le doigt pour lire une heure précise.'))),
+    next && h('section', { class: 'card' }, h('h2', {}, star.mine ? T('Si tu t’arrêtes maintenant') : T`Si ${star.m.name} s’arrête maintenant`),
+      cur < 0.01 && next.peak[1] < 0.01 ? h('p', {}, T('Rien à éliminer pour l’instant.')) : [
+        h('p', {}, next.peak[0] > stop + 2 * STEP ? T`↗ Pic d’environ ${g2(next.peak[1])}\u00a0g/L vers ${hm(next.peak[0])}.` : T('↘ Le pic est passé.')),
+        h('p', {}, T('Retour à zéro '), h('b', {}, T`entre ${half(next.fast)} et ${half(next.slow)}`), next.slow - stop > 20 * 3600e3 ? T(', le lendemain ou plus tard.') : '.')],
+      h('p', { class: 'muted' }, T('Un verre de plus repousse tout. Cette fourchette ne dit pas quand tu peux reprendre le volant.'))),
+    !isEp && h('p', { class: 'note' }, T('Estimation très approximative. Ne t’en sers jamais pour savoir si tu peux conduire. Si quelqu’un ne se réveille pas ou respire mal : 15 ou 112.')),
+    h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, past ? T`Fin de soirée, ${hm(stop)}` : T`Maintenant, ${hm(stop)}`),
+      strong || kept.length ? h('button', { class: 'link', onclick: () => { onOnly([]); onFocus(null); } }, T('Tout afficher')) : series.length > 1 && h('span', { class: 'muted' }, T('Touche un nom'))),
     h('ul', { class: 'list' }, list),
-    !isEp && h('details', { class: 'card', open: helpOpen, ontoggle: e => { helpOpen = e.target.open; } }, h('summary', {}, 'À quoi correspondent les repères\u00a0?'),
-      h('ul', { class: 'zones' }, ZONES.map((z, i) => h('li', {}, h('i', { class: 'key', style: { background: TINT[i] } }), h('b', {}, ZONES[i + 1] ? `${fmt(z.from)} à ${fmt(ZONES[i + 1].from)}` : `${fmt(z.from)} et +`),
-        h('span', {}, `${z.emoji} ${z.name} : ${z.text}`)))),
-      h('p', { class: 'muted' }, 'En g/L, d’après le Manuel MSD et un cours de médecine légale. Chacun réagit différemment : fiez-vous à l’état de la personne, pas au chiffre.')),
-    h('button', { class: 'btn ghost', onclick: onProfile }, members.find(m => m.id === me)?.kg ? 'Modifier mon profil' : 'Compléter mon profil'));
+    !isEp && h('details', { class: 'card', open: helpOpen, ontoggle: e => { helpOpen = e.target.open; } }, h('summary', {}, T('À quoi correspondent les repères\u00a0?')),
+      h('ul', { class: 'zones' }, ZONES.map((z, i) => h('li', {}, h('i', { class: 'key', style: { background: TINT[i] } }), h('b', {}, ZONES[i + 1] ? T`${fmt(z.from)} à ${fmt(ZONES[i + 1].from)}` : T`${fmt(z.from)} et +`),
+        h('span', {}, T`${z.emoji} ${z.name} : ${z.text}`)))),
+      h('p', { class: 'muted' }, T('En g/L, d’après le Manuel MSD et un cours de médecine légale. Chacun réagit différemment : fiez-vous à l’état de la personne, pas au chiffre.'))),
+    h('button', { class: 'btn ghost', onclick: onProfile }, members.find(m => m.id === me)?.kg ? T('Modifier mon profil') : T('Compléter mon profil')));
 }
