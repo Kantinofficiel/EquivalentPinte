@@ -894,7 +894,7 @@ function drawRecap() {
     pics.length > 0 && h('section', {}, head('Les photos', 'Tout voir', () => { chatView = 'photos'; drawChatView(); openTab('chat'); }),
       h('div', { class: 'photos' }, pics.slice(0, 6).map(photo))),
 
-    isOwner() && h('button', { class: 'btn ghost', onclick: reopen }, 'Rouvrir la soirée'));
+    isOwner() && h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => closeSheet(code) }, 'Modifier l’heure de fin'), h('button', { class: 'btn ghost', onclick: reopen }, 'Rouvrir la soirée')));
 }
 
 // Le bilan en texte, pour un groupe de discussion. Sans lien : il ouvrirait toute la soirée.
@@ -908,20 +908,40 @@ function shareRecap() {
   const copy = () => navigator.clipboard.writeText(text).then(() => toast('Bilan copié. Colle-le dans ton groupe.'), () => toast('Copie impossible sur ce navigateur.'));
   navigator.share ? navigator.share({ text }).catch(e => { if (e.name !== 'AbortError') copy(); }) : copy();
 }
+// Clore, ou corriger l'heure de fin d'une soirée déjà close.
 function closeSheet(c) {
-  const name = (code === c ? data.lobby : prefs.lobbies.find(x => x.code === c)).name;
-  ask(`Clore « ${name} »\u00a0?`, 'Plus personne ne pourra ajouter de verre, de repas, de pipi ni de vomi. Tout reste dans l’historique : scores, courbes, chat et photos. Tu pourras la rouvrir.', 'Clore', async () => {
-    if (code !== c) toast('Clôture en cours…');
-    try {
-      const l = code === c ? data.lobby : prefs.lobbies.find(x => x.code === c);
-      const last = code === c ? Math.max(0, ...[data.drinks, data.foods, data.pees, data.pukes, data.messages].flat().map(x => x.at)) : await store.lastAt(c);
-      // Close le lendemain : la fin est la dernière chose notée, pas l'heure du réveil.
-      const now = Date.now(), end = last ? (now - last > 2 * 3600e3 ? last : now) : now >= nextDay(startOf(l)) ? Math.min(now, startOf(l)) : now;
-      store.setEnd(c, end).catch(onLink);
-      if (code !== c) enter(c); else openTab('drink');
-      toast('Soirée close, voici le bilan.');
-    } catch (e) { onLink(e); }
-  }, true);
+  const l = code === c ? data.lobby : prefs.lobbies.find(x => x.code === c), fix = !!l.end, here = code === c, from = startOf(l);
+  const box = h('div', { class: 'me-box' }), d = sheet(fix ? 'Heure de fin' : `Clore « ${l.name} »\u00a0?`, box);
+  const show = last => {
+    // Close le lendemain : la fin proposée est la dernière chose notée, pas l'heure du réveil.
+    const now = Date.now(), old = now >= nextDay(from), guess = last ? (now - last > 2 * 3600e3 ? last : now) : old ? Math.min(now, from) : now;
+    let end = fix ? l.end : guess;
+    const t = h('input', { id: 'end', type: 'datetime-local', value: local(end), max: local(now), ...(from < now ? { min: local(from) } : {}) });
+    const note = h('p', { class: 'muted', role: 'status' }), picks = h('div', { class: 'grid' });
+    const bad = () => (!Number.isFinite(end) ? 'Choisis une date et une heure.' : end > Date.now() + 60e3 ? 'Cette heure n’est pas encore passée.' : from <= now && Math.floor(end / 60e3) < Math.floor(from / 60e3) ? `C’est avant le début (${when(from)}).` : null);
+    const late = () => (here ? data.drinks.filter(x => boozy(x) && Math.floor(x.at / 60e3) > Math.floor(end / 60e3)).length : 0);
+    const draw = () => {
+      const n = bad() ? 0 : late();
+      fill(note, bad() || [lasted({ ...l, end }) && `Durée : ${lasted({ ...l, end })}.`, n > 0 && ` ${n > 1 ? `${n} verres notés` : 'Un verre noté'} après cette heure ${n > 1 ? 'restent comptés' : 'reste compté'}.`]);
+      fill(picks, [[now, 'Maintenant'], last && now - last > 5 * 60e3 && [last, `Dernier ajout, ${hour(last)}`]].filter(Boolean).map(([x, label]) =>
+        h('button', { type: 'button', class: 'btn ghost', 'aria-pressed': String(Math.floor(x / 60e3) === Math.floor(end / 60e3)), onclick: () => { end = x; t.value = local(x); draw(); } }, label)));
+    };
+    t.addEventListener('input', () => { end = new Date(t.value).getTime(); draw(); });
+    draw();
+    fill(box, !fix && h('p', { class: 'muted' }, 'Plus personne ne pourra ajouter de verre, de repas, de pipi ni de vomi. Tout reste dans l’historique : scores, courbes, chat et photos. Tu pourras la rouvrir.'),
+      h('form', { class: 'me-box', onsubmit: e => {
+        e.preventDefault();
+        if (bad()) { toast(bad()); return t.focus(); }
+        store.setEnd(c, Math.min(end, Date.now())).catch(onLink);
+        d.close();
+        if (code !== c) enter(c); else if (!fix) openTab('drink');
+        toast(fix ? 'Heure de fin corrigée.' : 'Soirée close, voici le bilan.');
+      } }, h('div', { class: 'f' }, h('label', { for: 'end' }, 'Heure de fin'), t), picks, note,
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => d.close() }, 'Annuler'), h('button', { class: 'btn' }, fix ? 'Enregistrer' : 'Clore'))));
+  };
+  if (here) return show(Math.max(0, ...[data.drinks, data.foods, data.pees, data.pukes, data.messages].flat().map(x => x.at)));
+  fill(box, h('p', { class: 'muted' }, 'Je cherche l’heure du dernier verre…'));
+  store.lastAt(c).then(show).catch(e => { d.close(); onLink(e); });
 }
 function reopen() { store.setEnd(code, null).catch(onLink); toast('Soirée rouverte.'); }
 
@@ -1802,6 +1822,7 @@ function partySheet() {
     l.end && h('p', { class: 'note' }, `Terminée. ${lasted(l) ? 'Elle a duré ' + lasted(l) + '.' : ''}`),
     l.end && h('button', { class: 'btn ghost', onclick: () => { d.close(); shareSheet(code); } }, 'Lien pour la revoir'),
     isOwner() ? [h('button', { class: 'btn', onclick: () => { d.close(); editSheet(); } }, 'Modifier la soirée'),
+      l.end && h('button', { class: 'btn ghost', onclick: () => { d.close(); closeSheet(code); } }, 'Modifier l’heure de fin'),
       h('button', { class: 'btn ghost', onclick: () => { d.close(); l.end ? reopen() : closeSheet(code); } }, l.end ? 'Rouvrir la soirée' : 'Clore la soirée')]
       : h('p', { class: 'muted' }, 'Seule la personne qui a créé la soirée peut la modifier.'));
 }

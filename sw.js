@@ -1,6 +1,6 @@
 // Chaque version garde une copie complète et cohérente de l'appli : elle s'ouvre tout de suite, même sans réseau.
 // À CHAQUE changement du code, augmenter ce numéro : sinon les téléphones gardent l'ancienne version.
-const CACHE = 'ep-v33';
+const CACHE = 'ep-v34';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'logic.js', 'catalog.js', 'ui.js', 'chart.js', 'duels.js', 'map.js', 'social.js', 'account.js', 'games.js', 'games-kit.js', 'games-more.js', 'games-crowd.js', 'games-party.js', 'games-words.js', 'store-local.js',
   'store-firebase.js', 'vendor-firebase.js', 'vendor-qrcode.js', 'vendor-leaflet.js', 'vendor-leaflet.css', 'outfit.woff2', 'manifest.webmanifest', 'icon-192.png'];
 

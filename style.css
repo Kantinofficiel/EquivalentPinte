@@ -649,3 +649,4 @@ body{overflow-wrap:break-word}
 .duo>.quick{width:auto;flex:none;margin:0 12px 0 0;font-weight:600}
 .duo .item,.duo>button:first-child{padding-right:12px}
 .join .btn{white-space:nowrap;padding-inline:16px}
+.grid>.btn[aria-pressed=true]{outline:2px solid var(--amb)}
