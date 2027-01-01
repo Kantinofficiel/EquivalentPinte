@@ -146,6 +146,7 @@ export function socialUI(c) {
       save();
     } catch (e) { crews.delete(l.code); console.warn(e); }
   }
+  const recent = () => Promise.all(c.prefs.lobbies.filter(l => !l.gone && l.mates).slice(0, 4).map(crew));
   const shared = u => c.prefs.lobbies.filter(l => !l.gone && l.mates?.some(m => same(m[0], u)));
 
   const own = () => ({ ...statsOf(c.prefs.lobbies), ids: [...mineIds()].slice(0, 8) });
@@ -218,6 +219,8 @@ export function socialUI(c) {
       }
       const now = asks.map(a => a.id);
       if (fresh.length || now.length !== told.length) { me().seen = now; save(); }
+      // Deux demandes peuvent venir de la même personne : les soirées récentes disent quels appareils vont ensemble.
+      if (fresh.length) recent().then(paint);
       // L'autre a demandé entre-temps : ma demande en attente devient un oui.
       for (const a of asks) if (!(a.id in sent()) && ids(a.id).some(x => x in later())) send(a.id, a.name).then(() => forgetLater(a.id)).catch(() => {});
       paint();
@@ -282,7 +285,7 @@ export function socialUI(c) {
       save();
     } else me().uid = uid();
   }
-  const start = () => { moved(); return quiet().then(() => { if (on() && !off) return check().then(retry); }); };
+  const start = () => { moved(); return quiet().then(() => { if (on() && !off) return check().then(retry); }).then(paint); };
 
   async function ready() {
     if (on()) { await sync(); return true; }
@@ -501,7 +504,7 @@ export function socialUI(c) {
     d.show_ = id => { tab = id; draw(); d.scrollTo(0, 0); };
     live(box, draw);
     complete(() => { paint(); sync().catch(() => {}); });
-    if (on() && !off) Promise.all(c.prefs.lobbies.filter(l => !l.gone && l.mates).slice(0, 4).map(crew)).then(() => { paint(); return start(); });
+    if (on() && !off) recent().then(() => { paint(); return start(); });
   }
 
   // Dans la fiche d'une soirée : demander sans changer d'écran.
