@@ -285,6 +285,10 @@ details.card{padding-block:6px}
 #netbar b{font-weight:700}
 #netbar b::after{content:" — "}
 #quick{display:grid;gap:16px;align-content:start}
+/* Invitation d'un ami, et amis déjà en soirée : deux boutons au bout de la ligne. */
+.duo>.row{flex:none;gap:6px;margin:0 12px 0 0;width:auto}
+.duo>.row>.btn{width:auto;padding:0 12px}
+.item.invited{border-color:var(--amb2)}
 .item.warn b{color:#fca5a5}
 .item.warn .emo{opacity:.9}
 dialog .sect+.sect{margin-top:4px}

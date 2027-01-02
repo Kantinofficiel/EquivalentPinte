@@ -284,7 +284,17 @@ function accountOf(db, uid, auth) {
 
 function socialOf(db, uid) {
   const U = u => doc(db, 'users', u), S = u => doc(db, 'users', u, 'stats', 'all'), A = (to, by) => doc(db, 'users', to, 'asks', by);
+  // I : invitation à une soirée, rangée chez l'invité. N : « je suis en soirée », lisible des amis.
+  const I = (to, by) => doc(db, 'users', to, 'invites', by), N = u => doc(db, 'users', u, 'live', 'now');
+  const need = () => { if (!navigator.onLine) throw Object.assign(new Error('unavailable'), { code: 'unavailable' }); };
   return {
+    // ---- inviter ses amis, et dire qu'on est en soirée ----
+    watchInvites: (cb, fail) => onSnapshot(query(collection(db, 'users', uid, 'invites'), orderBy('at', 'desc'), limit(40)), q => cb(rows(q)), fail),
+    invite: (u, { name, code, party }) => soon(setDoc(I(u, uid), { name, code, party, at: Timestamp.now() })),
+    // L'invité écarte l'invitation, ou celui qui l'a envoyée la retire.
+    unInvite: (u, mine) => soon(deleteDoc(mine ? I(u, uid) : I(uid, u))),
+    setLive: x => soon(x ? setDoc(N(uid), { code: x.code, party: x.party, at: Timestamp.fromMillis(x.at) }) : deleteDoc(N(uid))),
+    async liveOf(u) { need(); const d = await getDocFromServer(N(u)); return d.exists() ? { ...d.data(), at: ms(d.data().at) } : null; },
     watch: (cb, fail) => onSnapshot(query(collection(db, 'users', uid, 'asks'), orderBy('at', 'desc'), limit(100)), q => cb(rows(q)), fail),
     async card(u) { if (!navigator.onLine) throw Object.assign(new Error('unavailable'), { code: 'unavailable' }); const d = await getDocFromServer(U(u)); return d.exists() ? { name: d.data().name, pic: d.data().pic ? toUrl(d.data().pic) : undefined } : null; },
     async stats(u) { if (!navigator.onLine) throw Object.assign(new Error('unavailable'), { code: 'unavailable' }); const d = await getDocFromServer(S(u)); return d.exists() ? d.data().json : null; },

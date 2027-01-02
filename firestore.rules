@@ -194,6 +194,31 @@ service cloud.firestore {
           && okTime(request.resource.data.at);
       }
 
+      // « Je suis en soirée » : visible des amis seulement, pour qu'ils puissent venir.
+      match /live/{id} {
+        allow get: if signedIn() && (request.auth.uid == user || friends(user, request.auth.uid));
+        allow create, update: if signedIn() && request.auth.uid == user && id == 'now'
+          && request.resource.data.keys().hasOnly(['code', 'party', 'at'])
+          && request.resource.data.code.matches('^[A-Z0-9]{6}$')
+          && okName(request.resource.data.party, 40)
+          && okTime(request.resource.data.at);
+        allow delete: if signedIn() && request.auth.uid == user;
+      }
+
+      // Invitations à une soirée : « sender » invite « user ». Entre amis seulement.
+      match /invites/{sender} {
+        allow get: if signedIn() && (request.auth.uid == user || request.auth.uid == sender);
+        allow list: if signedIn() && request.auth.uid == user;
+        allow create, update: if signedIn() && request.auth.uid == sender && sender != user
+          && request.resource.data.keys().hasOnly(['name', 'code', 'party', 'at'])
+          && okName(request.resource.data.name, 20)
+          && request.resource.data.code.matches('^[A-Z0-9]{6}$')
+          && okName(request.resource.data.party, 40)
+          && okTime(request.resource.data.at)
+          && friends(user, sender);
+        allow delete: if signedIn() && (request.auth.uid == user || request.auth.uid == sender);
+      }
+
       // Demandes reçues : « sender » demande « user » en ami, ou accepte sa demande.
       match /asks/{sender} {
         allow get: if signedIn() && (request.auth.uid == user || request.auth.uid == sender);

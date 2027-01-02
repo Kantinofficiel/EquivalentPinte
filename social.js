@@ -102,8 +102,11 @@ export function socialUI(c) {
   const me = () => c.prefs.social ||= {}, api = () => c.store().social, uid = () => c.store().uid;
   // « at » sans « on » : profil supprimé exprès avec une ancienne version.
   const on = () => !(me().off ?? (!!me().at && !me().on)) && !!c.prefs.pseudo;
-  let asks = [], stop = null, off = false, sortBy = 'avg', painters = [], tab = 'stats', typed = '', book = null;
+  let asks = [], stop = null, stopInv = null, off = false, sortBy = 'avg', painters = [], tab = 'stats', typed = '', book = null;
+  let invites = [], outs = null, outAt = 0, outSig = null, outRun = null;
   const faces = new Map(), numbers = new Map(), crews = new Map();
+  // Une soirée compte comme « en cours » le temps qu'elle dure vraiment.
+  const LIVE_H = 18 * 3600e3;
   const save = () => { book = null; c.savePrefs(); };
   const sent = () => (me().sent ||= {}), later = () => (me().later ||= {});
   const why = e => {
@@ -209,6 +212,23 @@ export function socialUI(c) {
     return p;
   };
 
+  // Invitations reçues d'un ami : elles s'affichent sur l'accueil.
+  function hear() {
+    if (!on() || stopInv || off || !api().watchInvites) return;
+    stopInv = api().watchInvites(list => {
+      const fresh = list.filter(x => !invites.some(o => o.id === x.id && o.code === x.code) && alive(x) && !joined(x.code));
+      invites = list;
+      // Soirée rejointe ou trop vieille : l'invitation n'a plus lieu d'être.
+      for (const x of list) if (joined(x.code) || !alive(x)) api().unInvite(x.id, false).catch(() => {});
+      for (const x of fresh) banner(pic(x.id, x), T('Invitation'), T`${x.name} t’invite à ${x.party}.`, () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); c.join(x.code); });
+      paint();
+    }, e => { stopInv = null; why(e); if (!denied(e)) setTimeout(hear, 20000); });
+  }
+  const alive = x => Date.now() - x.at < LIVE_H;
+  const joined = code => c.prefs.lobbies.some(l => l.code === code && !l.gone);
+  // Une invitation par personne, même si elle a plusieurs appareils.
+  const party = () => once(invites.filter(x => alive(x) && !joined(x.code) && !mineIds().has(x.id)));
+
   function listen() {
     if (!on() || stop || off) return;
     stop = api().watch(list => {
@@ -237,6 +257,45 @@ export function socialUI(c) {
     await api().save(card, json);
     me().pub = key;
     save();
+  }
+  // Ma soirée en cours, celle que mes amis peuvent rejoindre. Rien si j'ai coupé le partage.
+  function hereNow() {
+    if (me().hideLive) return null;
+    const l = c.prefs.lobbies.filter(x => !x.gone && !x.end && Date.now() - startOf(x) < LIVE_H).sort((a, b) => startOf(b) - startOf(a))[0];
+    return l ? { code: l.code, party: l.name.slice(0, 40), at: startOf(l) } : null;
+  }
+  // Écrit seulement quand ça change, pour ne pas dépenser le quota à chaque ouverture.
+  async function beacon() {
+    if (!on() || off || !api().setLive) return;
+    const x = hereNow(), key = x ? `${x.code}|${x.party}|${x.at}` : '';
+    if (me().live === key) return;
+    await api().setLive(x);
+    me().live = key;
+    save();
+  }
+  // Mes amis actuellement en soirée. Relu au plus toutes les trois minutes.
+  function outNow() {
+    if (!on() || off || !api().liveOf) return Promise.resolve([]);
+    const people = friends().slice(0, 12), sig = people.map(a => a.id).join();
+    // La liste d'amis arrive après l'écran : on refait la lecture dès qu'elle change.
+    if (outRun && outSig === sig) return outRun;
+    if (outs && outSig === sig && Date.now() - outAt < 180e3) return Promise.resolve(outs);
+    outSig = sig;
+    outRun = Promise.all(people.map(async a => {
+      for (const x of ids(a.id).filter(i => i in sent()).slice(0, 2)) {
+        const l = await api().liveOf(x).catch(() => null);
+        if (l && Date.now() - l.at < LIVE_H && !joined(l.code)) return { id: a.id, name: a.name, ...l };
+      }
+      return null;
+    })).then(found => {
+      const seen = new Set();
+      outs = found.filter(x => x && !seen.has(x.code + x.id) && seen.add(x.code + x.id));
+      outAt = Date.now();
+      outRun = null;
+      for (const x of outs) look(x.id).then(f => { if (f?.name) x.name = f.name; }, () => {});
+      return outs;
+    }, e => { outRun = null; outSig = null; throw e; });
+    return outRun;
   }
   function forgetLater(u) { for (const x of ids(u)) delete later()[x]; save(); }
   async function send(u, name) {
@@ -273,7 +332,7 @@ export function socialUI(c) {
     const todo = once(Object.entries({ ...sent(), ...later() }).map(([id, name]) => ({ id, name })).filter(x => ['out', 'later'].includes(state(x.id))));
     for (const x of todo.slice(0, 15)) await reach(x.id, x.name).catch(e => console.warn(e));
   }
-  const quiet = () => { try { listen(); } catch (e) { why(e); } return sync().catch(why); };
+  const quiet = () => { try { listen(); hear(); } catch (e) { why(e); } return sync().then(beacon).catch(why); };
   // L'identifiant a changé (navigateur nettoyé) : les demandes faites sous l'ancien sont à refaire.
   function moved() {
     if (me().uid && me().uid !== uid()) {
@@ -397,6 +456,71 @@ export function socialUI(c) {
     live(box, draw);
   }
 
+  // Inviter ses amis à une soirée : l'invitation s'affiche sur leur accueil.
+  function pickFriends(code, name) {
+    const box = h('div', { class: 'me-box' }), party = String(name || '').slice(0, 40);
+    const d = sheet(T('Inviter mes amis'), box);
+    const draw = () => {
+      const list = friends();
+      if (off) return fill(box, blocked());
+      if (!on()) return fill(box, h('p', { class: 'empty' }, T('Réactive ton profil pour inviter tes amis.')));
+      if (!list.length) return fill(box, h('p', { class: 'empty' }, T('Tu n’as pas encore d’amis dans l’appli. Ajoute-les par QR code ou lien, puis invite-les d’ici.')),
+        h('button', { class: 'btn', onclick: () => { d.close(); invite(); } }, T('Ajouter un ami')));
+      fill(box, h('p', { class: 'muted' }, T('Ils verront l’invitation sur leur accueil, avec un bouton pour rejoindre.')),
+        h('ul', { class: 'list' }, list.map(a => {
+          const done = (me().gave ||= {})[a.id] === code;
+          const b = h('button', { class: 'btn slim quick' + (done ? ' ghost' : ''), disabled: done, onclick: async () => {
+            b.disabled = true;
+            b.textContent = '…';
+            try {
+              for (const x of ids(a.id).filter(i => i in sent()).slice(0, 3)) await api().invite(x, { name: c.prefs.pseudo, code, party });
+              me().gave[a.id] = code;
+              save();
+              toast(T`${a.name} est invité.`);
+            } catch (e) { toast(why(e)); }
+            draw();
+          } }, done ? T('Invité ✓') : T('Inviter'));
+          return line(a.id, a, met(a.id) || undefined, b);
+        })));
+    };
+    live(box, draw);
+  }
+  // L'invitation disparaît dès qu'on a rejoint, ou qu'on l'écarte.
+  async function forget(u, code) {
+    invites = invites.filter(x => !(x.id === u && x.code === code));
+    paint();
+    try { await api().unInvite(u, false); } catch (e) { console.warn(e); }
+  }
+  // Ce que l'accueil montre : les invitations reçues, et les amis déjà en soirée.
+  function outBox() {
+    const el = h('div', {});
+    const draw = () => {
+      const inv = party();
+      const go = (code, joinIt) => () => (joinIt ? c.join(code) : c.open(code));
+      const rows = [
+        ...inv.map(x => h('li', {}, h('div', { class: 'item duo invited' },
+          h('button', { onclick: go(x.code, true) }, pic(x.id, x),
+            h('span', { class: 'grow' }, h('b', {}, x.party), h('small', {}, T`${x.name} t’invite`))),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn slim ghost', 'aria-label': T`Écarter l’invitation de ${x.name}`, onclick: () => forget(x.id, x.code) }, T('Non')),
+            h('button', { class: 'btn slim', onclick: go(x.code, true) }, T('Rejoindre')))))),
+        ...(outs || []).filter(x => !inv.some(i => i.code === x.code)).map(x => h('li', {}, h('div', { class: 'item duo' },
+          h('button', { onclick: go(x.code, true) }, pic(x.id, x),
+            h('span', { class: 'grow' }, h('b', {}, x.party), h('small', {}, T`${x.name} y est en ce moment`))),
+          h('button', { class: 'btn slim quick ghost', onclick: go(x.code, true) }, T('Rejoindre'))))),
+      ];
+      const title = inv.length ? (many(inv.length) ? T('On t’invite') : T('Tu es invité')) : T('Tes amis sortent');
+      fill(el, rows.length > 0 && h('section', {}, h('h2', { class: 'sec' }, title), h('ul', { class: 'list' }, rows)));
+      el.hidden = !rows.length;
+    };
+    // Relu à chaque repeinte : les amis, puis leurs soirées, arrivent l'un après l'autre.
+    const look_ = () => outNow().then(() => { if (el.isConnected) draw(); }, () => {});
+    draw();
+    // L'écran pose cet élément après l'avoir demandé : on s'inscrit une fois qu'il y est.
+    queueMicrotask(() => live(el, () => { look_(); draw(); }));
+    return el;
+  }
+
   const url = () => c.url() + '#ami=' + uid();
   async function invite() {
     try { if (!await ready()) return; } catch (e) { return toast(why(e)); }
@@ -465,19 +589,30 @@ export function socialUI(c) {
   // pause : on reviendra (changement de compte), ce n'est pas une suppression voulue.
   async function wipe(pause) {
     await api().wipe(Object.keys(sent()));
+    await api().setLive?.(null).catch(() => {});
     stop?.();
-    stop = null;
+    stopInv?.();
+    stop = stopInv = null;
     asks = [];
+    invites = [];
+    outs = null;
+    delete me().live;
     numbers.clear();
     c.prefs.social = pause ? {} : { off: true, at: Date.now() };
     save();
   }
 
   function accountView(box) {
+    const seen = !me().hideLive;
     fill(box, h('button', { class: 'btn ghost', onclick: () => c.edit() }, T('Modifier mon pseudo et ma photo')), c.account(),
+      on() && h('div', { class: 'card' }, h('h3', {}, T('Quand je suis en soirée')),
+        h('p', { class: 'muted' }, seen ? T('Tes amis voient que tu es en soirée et peuvent la rejoindre.') : T('Personne ne voit que tu es en soirée. Tu peux toujours inviter qui tu veux.')),
+        h('button', { class: 'btn ghost', onclick: async () => { me().hideLive = seen; save(); try { await beacon(); } catch (e) { console.warn(e); } paint(); toast(seen ? T('Tes soirées ne sont plus visibles.') : T('Tes amis verront tes soirées en cours.')); } },
+          seen ? T('Ne plus le montrer') : T('Le montrer à mes amis'))),
       h('div', { class: 'card' }, h('h3', {}, T('Qui voit quoi')), h('ul', { class: 'plain' },
         h('li', {}, h('b', {}, T('Les gens de tes soirées')), T(' : ton pseudo et ta photo.')),
         h('li', {}, h('b', {}, T('Tes amis')), T(' : tes soirées, EP, verres, pipis, choppes et défis, sans aucun nom.')),
+        h('li', {}, h('b', {}, T('Tes amis, pendant une soirée en cours')), T(' : son nom et son code, pour qu’ils puissent te rejoindre.')),
         h('li', {}, h('b', {}, T('Personne')), T(' : ton âge, ton poids, tes lieux et le nom de tes soirées ne sont pas dans ce profil.')))),
       on() ? h('button', { class: 'link', onclick: () => ask(T('Supprimer mon profil\u00a0?'), T('Ton profil, tes chiffres publiés et tes amis seront effacés. Tes soirées et tes stats restent sur ce téléphone.'), T('Supprimer'), async () => {
         try { await wipe(); } catch (e) { return toast(why(e)); }
@@ -522,6 +657,8 @@ export function socialUI(c) {
 
   return {
     start, sync: quiet, repaint: paint, open, person, wipe, inParty, active: () => on() && asks.length + Object.keys(sent()).length > 0,
+    // Inviter ses amis, et voir ceux qui sont déjà sortis.
+    pickFriends, outBox, beacon: () => beacon().catch(e => console.warn(e)),
     // Transfert vers un autre appareil : qui redemander là-bas.
     circle: () => ({ ...later(), ...sent() }),
     rejoin(list, was) { me().was = [...new Set([...(me().was || []), ...was])].filter(x => x !== uid()).slice(-6); for (const [u, n] of Object.entries(list)) if (!(u in sent()) && !mineIds().has(u)) later()[u] = n; save(); },

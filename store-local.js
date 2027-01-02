@@ -131,12 +131,23 @@ function socialOf(uid) {
       f();
       return () => subs.delete(f);
     },
+    // Invitations à une soirée, rangées chez l'invité, et « je suis en soirée » lisible des amis.
+    watchInvites(cb) {
+      const f = () => cb(list(read()[uid]?.invites).sort((a, b) => b.at - a.at));
+      subs.add(f);
+      f();
+      return () => subs.delete(f);
+    },
+    async invite(u, { name, code, party }) { edit(d => { if (!d[u] || !d[uid] || u === uid || !(d[u].asks[uid] && d[uid].asks[u])) no(); (d[u].invites ||= {})[uid] = { name, code, party, at: Date.now() }; }); },
+    async unInvite(u, mine) { edit(d => { if (mine) delete d[u]?.invites?.[uid]; else delete d[uid]?.invites?.[u]; }); },
+    async setLive(x) { edit(d => { if (!d[uid]) no(); if (x) d[uid].live = { code: x.code, party: x.party, at: x.at }; else delete d[uid].live; }); },
+    async liveOf(u) { const d = read(); if (u !== uid && !(d[u]?.asks[uid] && d[uid]?.asks[u])) no(); return d[u]?.live ?? null; },
     async card(u) { const x = read()[u]; return x ? { name: x.name, pic: x.pic } : null; },
     async stats(u) { const d = read(); if (u !== uid && !(d[u]?.asks[uid] && d[uid]?.asks[u])) no(); return d[u]?.json ?? null; },
-    async save({ name, pic }, json) { edit(d => { d[uid] = { asks: {}, ...d[uid], name, pic, json }; }); },
+    async save({ name, pic }, json) { edit(d => { d[uid] = { asks: {}, invites: {}, ...d[uid], name, pic, json }; }); },
     async ask(u, name) { edit(d => { if (!d[u] || !d[uid] || u === uid) no(); d[u].asks[uid] = { name, at: Date.now() }; }); },
     async asked(u) { return !!read()[u]?.asks[uid]; },
     async drop(u) { edit(d => { delete d[u]?.asks[uid]; delete d[uid]?.asks[u]; }); },
-    async wipe() { edit(d => { delete d[uid]; for (const x of Object.values(d)) delete x.asks[uid]; }); },
+    async wipe() { edit(d => { delete d[uid]; for (const x of Object.values(d)) { delete x.asks[uid]; delete x.invites?.[uid]; } }); },
   };
 }

@@ -245,7 +245,7 @@ function home(prefill = '') {
   document.title = 'EP Tracker';
   const socialBox = h('div', { id: 'social' });
   drawSocial(socialBox);
-  const dueBox = h('div', { id: 'due' }), nowBox = h('div', {}), pastBox = h('div', {});
+  const dueBox = h('div', { id: 'due' }), outBox = social.outBox(), nowBox = h('div', {}), pastBox = h('div', {});
   const lists = () => {
     const byDate = [...prefs.lobbies].sort((a, b) => startOf(b) - startOf(a));
     // Trois au plus en évidence : les plus anciennes attendent dans l'historique.
@@ -271,7 +271,7 @@ function home(prefill = '') {
       langButton('ic lang', lang === 'en' ? 'FR' : 'EN'), h('button', { class: 'ic', 'aria-label': T('Comment ça marche'), onclick: infoSheet }, icon('info'))),
     h('main', {},
       !store.live && h('p', { class: 'note' }, T('Mode solo : la soirée reste sur ce téléphone. Le partage s’activera une fois la base branchée.')),
-      dueBox, nowBox,
+      dueBox, outBox, nowBox,
       h('section', { class: 'card' },
         named
           ? h('ul', { class: 'list' }, h('li', {}, h('button', { class: 'item', id: 'me-row', onclick: () => profileSheet() },
@@ -292,6 +292,8 @@ function home(prefill = '') {
 const social = socialUI({
   store: () => store, prefs, savePrefs, url: () => window.EP_PREVIEW || BASE, qr: qrOf,
   account: () => account.view(), edit: () => profileSheet(), open: c => { closeAll(); enter(c); },
+  // Une invitation mène à une soirée où on n'est pas encore : il faut s'y ajouter.
+  join: c => { closeAll(); prefs.lobbies.some(l => l.code === c && !l.gone) ? enter(c) : (prefs.pseudo ? arrive(c).catch(onError) : home(c)); },
   oldRules: T('Les amis demandent de publier la nouvelle version des règles Firebase. Tes stats et tes soirées marchent sans.'),
   changed: () => { const el = $('social'); if (el) drawSocial(el); },
 });
@@ -959,6 +961,7 @@ function closeSheet(c) {
         e.preventDefault();
         if (bad()) { toast(bad()); return t.focus(); }
         store.setEnd(c, Math.min(end, Date.now())).catch(onLink);
+        setTimeout(() => social.beacon(), 1200);
         d.close();
         if (code !== c) enter(c); else if (!fix) openTab('drink');
         toast(fix ? T('Heure de fin corrigée.') : T('Soirée close, voici le bilan.'));
@@ -969,7 +972,7 @@ function closeSheet(c) {
   fill(box, h('p', { class: 'muted' }, T('Je cherche l’heure du dernier verre…')));
   store.lastAt(c).then(show).catch(e => { d.close(); onLink(e); });
 }
-function reopen() { store.setEnd(code, null).catch(onLink); toast(T('Soirée rouverte.')); }
+function reopen() { store.setEnd(code, null).catch(onLink); setTimeout(() => social.beacon(), 1200); toast(T('Soirée rouverte.')); }
 
 // Verres, repas, pipis et vomis mélangés, du plus récent au plus ancien. Un repas a une taille, un verre a un volume.
 const both = () => [...data.drinks, ...data.empty, ...data.foods, ...data.pees, ...data.pukes].sort((a, b) => b.at - a.at);
@@ -1873,7 +1876,7 @@ function settingsSheet() {
   const owner = isOwner();
   const inside = data.members.some(m => m.id === selfId()), linked = selfId() !== store.uid;
   const c = code;
-  const leave = () => { prefs.lobbies = prefs.lobbies.filter(l => l.code !== c); savePrefs(); home(); };
+  const leave = () => { prefs.lobbies = prefs.lobbies.filter(l => l.code !== c); savePrefs(); social.beacon(); home(); };
   const quit = () => {
     d.close();
     ask(T('Quitter la soirée\u00a0?'), linked ? T`Ce que tu as ajouté depuis ce téléphone sera supprimé. Le profil de ${nameOf(selfId())} reste dans la soirée.` : T('Tes verres, tes messages et les personnes que tu as ajoutées seront supprimés.'), T('Quitter'), () => {
@@ -1938,14 +1941,15 @@ function shareSheet(c) {
   const url = invite();
   const qr = qrOf(url);
   const copy = () => navigator.clipboard.writeText(url).then(() => toast(T('Lien copié.')), () => toast(T('Copie impossible : dicte le code.')));
-  sheet(closed() ? T('Revoir la soirée') : T('Inviter'),
+  const d = sheet(closed() ? T('Revoir la soirée') : T('Inviter'),
     !store.live && h('p', { class: 'note' }, T('Mode solo : les autres ne pourront rejoindre qu’une fois la base branchée.')),
     h('p', { class: 'muted' }, closed() ? T('La soirée est terminée : ce lien sert à la consulter.') : T('Fais scanner, envoie le lien ou dicte le code.')),
     qr, h('p', { class: 'code' }, c),
     h('div', { class: 'row' },
       h('button', { class: 'btn ghost', onclick: copy }, T('Copier le lien')),
       navigator.share && h('button', { class: 'btn', onclick: () =>
-        navigator.share({ title: 'EP Tracker', text: closed() ? T`Revois la soirée, code ${c}` : T`Rejoins la soirée, code ${c}`, url }).catch(() => {}) }, T('Envoyer'))));
+        navigator.share({ title: 'EP Tracker', text: closed() ? T`Revois la soirée, code ${c}` : T`Rejoins la soirée, code ${c}`, url }).catch(() => {}) }, T('Envoyer'))),
+    !closed() && social.friends() > 0 && h('button', { class: 'btn ghost', id: 'ask-friends', onclick: () => { d.close(); social.pickFriends(c, data.lobby?.name || ''); } }, T('👥 Inviter mes amis')));
 }
 
 function infoSheet() {
