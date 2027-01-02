@@ -1,6 +1,6 @@
 // Courbes d'alcoolémie estimée, une par personne.
 import { h, fill, svg, avatar } from './ui.js';
-import { bacCurve, bodyOf, STEP, ZONES, zoneOf, fmt, fmt1, ep, TIERS, tierOf, DRINKS, hm } from './logic.js';
+import { bacCurve, bodyOf, STEP, ZONES, zoneOf, fmt, fmt1, ep, TIERS, tierOf, DRINKS, hm, SLOW_BURN, FAST_BURN } from './logic.js';
 import { CATALOG } from './catalog.js';
 import { T, dn, comma } from './i18n.js';
 
@@ -108,16 +108,18 @@ export function curves(box, props) {
   const star = series.find(s => s.m.id === strong) || series.find(s => s.mine) || [...series].sort((a, b) => valueAt(b.pts, stop) - valueAt(a.pts, stop))[0];
 
   // ---------- projection : si personne ne boit plus rien ----------
-  // Élimination la plus rapide et la plus lente (0,15 et 0,10 g/L par heure) pour encadrer la personne détaillée.
+  // Élimination la plus rapide et la plus lente pour encadrer la personne détaillée : sa propre vitesse,
+  // élargie si besoin, et jamais plus optimiste que 0,10 g/L par heure.
   const LIMIT = 16 * 3600e3;
   const future = (m, until, burn) => bacCurve(own(drinks, m), bodyOf(m), stop, until, own(foods, m), burn && { at: stop, burn });
   const zeroAt = pts => { const i = pts.findLastIndex(p => p[1] > 0); return i < 0 ? stop : pts[Math.min(i + 1, pts.length - 1)][0]; };
   let to = Math.max(stop, from + 30 * 60e3), next = null;
   if (ahead) {
-    const far = stop + 60 * 3600e3, fast = zeroAt(future(star.m, far, 0.15)), slow = zeroAt(future(star.m, far, 0.10));
+    const rate = bodyOf(star.m).burn, hi = Math.max(rate, FAST_BURN), lo = Math.min(rate, SLOW_BURN);
+    const far = stop + 60 * 3600e3, fast = zeroAt(future(star.m, far, hi)), slow = zeroAt(future(star.m, far, lo));
     to = Math.min(stop + LIMIT, Math.max(slow + 30 * 60e3, stop + 2 * 3600e3));
     series.forEach(s => { s.next = future(s.m, to); });
-    next = { fast, slow, lo: future(star.m, to, 0.15), hi: future(star.m, to, 0.10), peak: star.next.reduce((a, p) => (p[1] > a[1] ? p : a)) };
+    next = { fast, slow, lo: future(star.m, to, hi), hi: future(star.m, to, lo), peak: star.next.reduce((a, p) => (p[1] > a[1] ? p : a)) };
   }
   const at = (s, t) => (s.next && t > stop ? valueAt(s.next, t) : valueAt(s.pts, t));
   const half = t => hm(Math.ceil(t / 18e5) * 18e5);

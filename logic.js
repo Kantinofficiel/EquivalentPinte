@@ -3,7 +3,7 @@ import { T } from './i18n.js';
 
 // Une pinte de 50 cl à 10 % vaut 10 EP, donc 1 EP = 0,5 cl d'alcool pur.
 export const PURE_CL_PER_EP = 0.5;
-export const GAUGE_MAX = 70;
+export const GAUGE_MAX = 100;
 
 export const DRINKS = [
   { name: 'Bière blonde', abv: 5, icon: '🍺', formats: [['Galopin', 12.5], ['Demi', 25], ['Canette', 33], ['Pinte', 50], ['Pichet', 100]] },
@@ -21,15 +21,16 @@ export const RATIOS = [
   { text: '1:1', label: T('Chargé'), factor: 1 / 2 },
 ];
 
+// Paliers recalés après plusieurs soirées : une grosse soirée tourne autour de 30-45 EP, pas 20.
 export const TIERS = [
-  { max: 5, emoji: '🌱', title: T('Frais'), color: '#34d399' },
-  { max: 10, emoji: '😏', title: T('Pompette'), color: '#60a5fa' },
-  { max: 20, emoji: '🥳', title: T('Bien entamé(e)'), color: '#fbbf24' },
-  { max: 30, emoji: '🤪', title: T('Complètement cuit(e)'), color: '#fb923c' },
-  { max: 40, emoji: '🚨', title: T('Blackout imminent'), color: '#f87171' },
-  { max: 50, emoji: '🧘', title: T('Philosophe du trottoir'), color: '#c084fc' },
-  { max: 60, emoji: '👽', title: T('En comm. avec les aliens'), color: '#a5b4fc' },
-  { max: 70, emoji: '👻', title: T('Légende urbaine / fantôme'), color: '#f472b6' },
+  { max: 8, emoji: '🌱', title: T('Frais'), color: '#34d399' },
+  { max: 18, emoji: '😏', title: T('Pompette'), color: '#60a5fa' },
+  { max: 32, emoji: '🥳', title: T('Bien entamé(e)'), color: '#fbbf24' },
+  { max: 45, emoji: '🤪', title: T('Complètement cuit(e)'), color: '#fb923c' },
+  { max: 58, emoji: '🚨', title: T('Blackout imminent'), color: '#f87171' },
+  { max: 72, emoji: '🧘', title: T('Philosophe du trottoir'), color: '#c084fc' },
+  { max: 86, emoji: '👽', title: T('En comm. avec les aliens'), color: '#a5b4fc' },
+  { max: 100, emoji: '👻', title: T('Légende urbaine / fantôme'), color: '#f472b6' },
   { max: Infinity, emoji: '📞', title: T('A appelé son ex à 4h du mat'), color: '#fda4af' },
 ];
 
@@ -91,12 +92,16 @@ export const when = (at, now = Date.now()) => (now - at < 20 * 3600e3 ? '' : DMO
 // ---------- alcoolémie estimée ----------
 
 // Formule de Widmark : grammes d'alcool / (coefficient × poids). k = coefficient × poids, en kg.
+// Vitesse d'élimination, en g/L par heure. Moyenne mesurée : 0,15 ; l'essentiel des gens tient entre 0,10 et 0,25
+// (Jones, des centaines d'essais contrôlés). Les gros buveurs éliminent plus vite (enzymes induites).
 export const LEVELS = [
-  { lvl: 1, emoji: '🐣', title: T('Petit joueur'), burn: 0.10 },
-  { lvl: 2, emoji: '🙂', title: T('Occasionnel'), burn: 0.12 },
-  { lvl: 3, emoji: '🍻', title: T('Bon vivant'), burn: 0.135 },
-  { lvl: 4, emoji: '🏆', title: T('Alcoolo assumé'), burn: 0.15 },
+  { lvl: 1, emoji: '🐣', title: T('Petit joueur'), burn: 0.12 },
+  { lvl: 2, emoji: '🙂', title: T('Occasionnel'), burn: 0.15 },
+  { lvl: 3, emoji: '🍻', title: T('Bon vivant'), burn: 0.18 },
+  { lvl: 4, emoji: '🏆', title: T('Alcoolo assumé'), burn: 0.21 },
 ];
+// Fourchette de la projection « si tu t'arrêtes maintenant » : jamais plus optimiste que 0,10.
+export const SLOW_BURN = 0.10, FAST_BURN = 0.15;
 export const SEXES = { h: T('Homme'), f: T('Femme'), x: T('Autre') };
 
 // Profil → paramètres du calcul. Ce qui manque prend une valeur moyenne.
@@ -115,12 +120,13 @@ export const FOODS = [
   ['🍕', 'Pizza', 2], ['🍔', 'Burger', 2], ['🥙', 'Kebab', 2], ['🍝', 'Pâtes', 2], ['🫕', 'Raclette, fondue', 2], ['🍽️', 'Repas complet', 2],
 ];
 // Manger dans les 3 h avant un verre (ou juste après) étale son absorption. Ça n'élimine rien.
-const absorb = (at, foods) => {
-  const size = Math.max(0, ...foods.filter(f => f.at > at - 3 * 3600e3 && f.at < at + 30 * 60e3).map(f => f.size));
-  return size === 2 ? 1 : size === 1 ? 0.85 : ABSORB_H;
-};
+const meal = (at, foods) => Math.max(0, ...foods.filter(f => f.at > at - 3 * 3600e3 && f.at < at + 30 * 60e3).map(f => f.size));
+const absorb = (at, foods) => { const size = meal(at, foods); return size === 2 ? 1 : size === 1 ? 0.85 : ABSORB_H; };
 export const STEP = 5 * 60e3;
-export const grams = d => d.vol * 10 * (d.abv / 100) * 0.8;
+// Une part de l'alcool bu n'arrive jamais dans le sang (premier passage par l'estomac et le foie) : 10 %
+// l'estomac vide, 20 % après un vrai repas. Sans ça, le calcul surestime nettement les grosses soirées.
+const KEEP = { 0: 0.90, 1: 0.85, 2: 0.80 };
+export const grams = (d, foods = []) => d.vol * 10 * (d.abv / 100) * 0.8 * KEEP[meal(d.at, foods)];
 
 // Repères d'état, en g/L, d'après le Manuel MSD, et un cours de médecine légale (Sétif) pour le palier 2. Ils varient beaucoup d'une personne à l'autre.
 export const ZONES = [
@@ -142,7 +148,7 @@ export const sipTime = d => (d.vol <= 6 ? 1 : Math.min(45, Math.max(5, ep(d.vol,
 // Points [temps, g/L] toutes les 5 min entre from et to. L'heure d'un verre est celle où on le commence.
 export function bacCurve(drinks, { k, burn }, from, to, foods = [], turn = null) {
   const dt = STEP / 3600e3;
-  const list = drinks.map(d => { const h = absorb(d.at, foods) + sipTime(d); return { at: d.at, end: d.at + h * 3600e3, rate: grams(d) / h }; }).filter(d => d.rate > 0);
+  const list = drinks.map(d => { const h = absorb(d.at, foods) + sipTime(d); return { at: d.at, end: d.at + h * 3600e3, rate: grams(d, foods) / h }; }).filter(d => d.rate > 0);
   const t0 = Math.min(from, ...list.map(d => d.at));
   let c = 0, before = 0;
   const out = [];

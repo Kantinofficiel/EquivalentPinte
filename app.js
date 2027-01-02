@@ -61,6 +61,7 @@ const OLD_RULES = T('Il faut publier les nouvelles règles dans Firebase (Firest
 const explain = e => {
   const m = String(e?.code || e?.message || e);
   if (m.includes('not-found')) return T('Aucune soirée avec ce code. Vérifie-le avec la personne qui l’a créée.');
+  if (m.includes('first-run-offline')) return T('Première ouverture sans réseau. Il en faut une fois pour créer ton profil ; ensuite l’appli marche hors connexion.');
   if (m.includes('unavailable') || m.includes('network')) return T('Pas de réseau. Réessaie dès que ça capte.');
   if (m.includes('permission-denied')) return data?.oldRules ? OLD_RULES : T('Action refusée par la base. Elle n’a pas été enregistrée.');
   if (m.includes('operation-not-allowed') || m.includes('configuration-not-found') || m.includes('admin-restricted'))
@@ -202,23 +203,25 @@ function home(prefill = '') {
   setHash('');
   scrollTo(0, 0);
 
-  const pseudo = h('input', { id: 'pseudo', maxlength: 20, autocomplete: 'nickname', placeholder: T('ex : Tatis'), value: prefs.pseudo,
+  // Le pseudo ne se saisit ici que la première fois : ensuite il se change dans « Mon profil ».
+  const named = !!prefs.pseudo;
+  const pseudo = named ? null : h('input', { id: 'pseudo', maxlength: 20, autocomplete: 'nickname', placeholder: T('ex : Tatis'), value: '',
     oninput: () => { prefs.pseudo = clean(pseudo.value, 20); savePrefs(); } });
+  const needName = () => { if (pseudo) { toast(T('Choisis d’abord ton pseudo.')); pseudo.focus(); } else profileSheet(); };
   const codeIn = h('input', {
     id: 'code', class: 'code-in', maxlength: 7, autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false',
-    placeholder: 'ABC234', value: prefill,
+    'aria-label': T('Code de la soirée'), placeholder: 'ABC234', value: prefill,
   });
 
   const guard = async (btn, fn) => {
-    prefs.pseudo = clean(pseudo.value, 20);
-    savePrefs();
-    if (!prefs.pseudo) { toast(T('Choisis d’abord ton pseudo.')); pseudo.focus(); return; }
+    if (pseudo) { prefs.pseudo = clean(pseudo.value, 20); savePrefs(); }
+    if (!prefs.pseudo) { needName(); return; }
     btn.disabled = true;
     try { await fn(); } catch (e) { onError(e); btn.disabled = false; }
   };
 
   const create = h('button', { class: 'btn', id: 'new', onclick: () => {
-      if (!clean(pseudo.value, 20)) { toast(T('Choisis d’abord ton pseudo.')); pseudo.focus(); return; }
+      if (!(pseudo ? clean(pseudo.value, 20) : prefs.pseudo)) { needName(); return; }
       const f = lobbyFields();
       const d = sheet(T('Nouvelle soirée'), h('form', { onsubmit: e => {
         e.preventDefault();
@@ -236,7 +239,7 @@ function home(prefill = '') {
     const c = readCode(codeIn.value);
     if (!c) { toast(T('Le code fait 6 lettres et chiffres.')); return codeIn.focus(); }
     guard(e.target.querySelector('.btn'), () => arrive(c));
-  } }, h('label', { for: 'code' }, prefill ? T('Tu es invité à cette soirée') : T('Ou rejoins avec un code')),
+  } }, prefill && h('label', { for: 'code' }, T('Tu es invité à cette soirée')),
     h('div', { class: 'join' }, codeIn, h('button', { class: 'btn' + (prefill ? '' : ' ghost') }, T('Rejoindre'))));
 
   document.title = 'EP Tracker';
@@ -263,18 +266,24 @@ function home(prefill = '') {
 
   fill($('app'),
     h('header', { class: 'hero' },
-      h('div', { class: 'logo' }, '🍻'),
+      h('img', { class: 'logo-app', src: 'icon-192.png', alt: '', width: '60', height: '60' }),
       h('div', {}, h('h1', {}, 'EP Tracker'), h('p', {}, T('L’Équivalent Pinte'))),
       langButton('ic lang', lang === 'en' ? 'FR' : 'EN'), h('button', { class: 'ic', 'aria-label': T('Comment ça marche'), onclick: infoSheet }, icon('info'))),
     h('main', {},
       !store.live && h('p', { class: 'note' }, T('Mode solo : la soirée reste sur ce téléphone. Le partage s’activera une fois la base branchée.')),
       dueBox, nowBox,
-      h('section', { class: 'card' }, h('div', { class: 'cover-row' },
-        h('button', { class: 'avatar-b', 'aria-label': T('Mon profil'), onclick: () => profileSheet() }, avatar({ name: prefs.pseudo || '?', pic: prefs.me?.pic }, 'big')),
-        h('div', { class: 'f grow' }, h('label', { for: 'pseudo' }, T('Ton pseudo')), pseudo)),
-        !prefs.me && h('button', { class: 'btn ghost', onclick: () => profileSheet() }, T('Ajouter ma photo et mon profil')),
+      h('section', { class: 'card' },
+        named
+          ? h('ul', { class: 'list' }, h('li', {}, h('button', { class: 'item', id: 'me-row', onclick: () => profileSheet() },
+              avatar({ name: prefs.pseudo, pic: prefs.me?.pic }, 'big'),
+              h('span', { class: 'grow' }, h('b', {}, prefs.pseudo),
+                h('small', {}, prefs.me ? T('Mon profil') : T('Ajouter ma photo et mon profil'))), icon('chev'))))
+          : [h('div', { class: 'cover-row' },
+              h('button', { class: 'avatar-b', 'aria-label': T('Mon profil'), onclick: () => profileSheet() }, avatar({ name: '?', pic: prefs.me?.pic }, 'big')),
+              h('div', { class: 'f grow' }, h('label', { for: 'pseudo' }, T('Ton pseudo')), pseudo)),
+            h('button', { class: 'btn ghost', onclick: () => profileSheet() }, T('Ajouter ma photo et mon profil'))],
         socialBox),
-      h('section', { class: 'card' }, h('h2', {}, prefill ? T('Rejoindre une soirée') : T('Une soirée')), prefill ? join : [create, join]),
+      h('section', { class: 'card' }, prefill && h('h2', {}, T('Rejoindre une soirée')), prefill ? join : [create, join]),
       pastBox),
     foot());
 }
@@ -797,10 +806,21 @@ function drawDrink() {
   }
 
   const own = data.drinks.filter(d => d.m === active && !d.theft).sort((a, b) => b.at - a.at);
-  const again = own.filter((d, i) => own.findIndex(x => x.name === d.name && x.raw === d.raw && x.abv === d.abv) === i).slice(0, 4);
-  $('again').hidden = !again.length;
+  // Ses verres à lui : ceux déjà pris ce soir, puis ses recettes. Un appui en remet un.
+  const seen = new Set(), soFar = [];
+  for (const d of [...own.map(d => ({ name: d.name, vol: d.raw, abv: d.abv })), ...prefs.recipes]) {
+    const k = `${d.name}|${d.vol}|${d.abv}`;
+    if (seen.has(k) || !validDrink(d) || soFar.length >= 6) continue;
+    seen.add(k);
+    soFar.push(d);
+  }
+  $('again').hidden = !soFar.length;
   $('steal').hidden = !stealable().length;
-  fill($('again'), h('span', { class: 'muted' }, T('Refaire')), again.map(d => h('button', { class: 'chip', onclick: () => drink({ ...d, vol: d.raw }) }, dn(d.name))));
+  fill($('again'), h('h2', { class: 'sec' }, T('Tes verres')),
+    h('div', { class: 'grid' }, soFar.map(d => h('button', { class: 'tile', onclick: () => drink(d) },
+      h('span', { class: 'emo', 'aria-hidden': 'true' }, iconFor(d)),
+      h('b', {}, dn(plainName(d))),
+      h('small', {}, d.abv === 0 ? T`${fmt(d.vol)}\u00a0cl · sans alcool` : T`${fmt(d.vol)}\u00a0cl · ${fmt(ep(d.vol, d.abv))}\u00a0EP`)))));
   const log = journal(active), glasses = own.filter(boozy).length;
   fill($('mylog'), h('section', {},
     h('div', { class: 'sec-row' }, h('h2', { class: 'sec' }, active ? T('Journal de ') + nameOf(active) : T('Journal')),
@@ -814,6 +834,8 @@ function drawDrink() {
 
 const TITLES = { kiss: T('Le bourreau des cœurs'), water: T('Le mieux hydraté'), bac: T('Pic d’alcoolémie'), pee: T('Roi du pipi'), litre: T('La descente'), mix: T('L’explorateur'), strong: T('Le plus corsé'), steel: T('Vessie d’acier'), duel: T('Le champion des défis'), thief: T('Le pickpocket'), food: T('Le gourmand'), talk: T('Le bavard'), pics: T('Le paparazzi'), wise: T('Le sage') };
 const plainName = d => d.name.replace(/ \([^)]*\)$/, '');
+const DRINK_ICON = new Map([...CATALOG, ...DRINKS].map(d => [d.name, d.icon]));
+const iconFor = d => d.icon || DRINK_ICON.get(d.name) || DRINK_ICON.get(plainName(d)) || (d.abv === 0 ? (isWater(d) ? '💧' : '🥤') : '🍹');
 
 function drawRecap() {
   $('recap').hidden = !closed();
@@ -1178,7 +1200,7 @@ const vols = (list, abv, run) => h('ul', { class: 'list' }, list.map(([f, vol]) 
     h('span', { class: 'grow' }, h('b', {}, dn(f))),
     h('span', { class: 'val vol' }, h('b', {}, fmt(vol), '\u00a0cl'), abv !== 0 && h('small', {}, fmt(ep(vol, abv)) + '\u00a0EP'))))));
 
-const drinkGrid = () => h('div', { class: 'grid' }, DRINKS.map(k =>
+const drinkGrid = () => h('div', { class: 'grid', id: 'all-drinks' }, DRINKS.map(k =>
   h('button', { class: 'tile', onclick: () => pickDrink({ ...k, vols: k.formats }) },
     h('span', { class: 'emo', 'aria-hidden': 'true' }, k.icon),
     h('b', {}, dn(k.name)), h('small', {}, fmt(k.abv) + '\u00a0%'))));
@@ -1191,20 +1213,21 @@ const results = (rows, run) => h('ul', { class: 'list' }, rows.slice(0, 40).map(
     h('span', { class: 'val' }, h('b', {}, fmt(d.abv)), '\u00a0%')))));
 
 function drinkPane() {
-  let cat = null, view = 'quick';
+  let cat = null;
   const q = h('input', { id: 'q', type: 'search', autocomplete: 'off', enterkeyhint: 'search', placeholder: T`Chercher parmi ${CATALOG.length} boissons`, 'aria-label': T('Chercher une boisson') });
-  const out = h('div', { id: 'found' }), cats = h('div', { class: 'people cats' }), seg = h('div', { class: 'seg' });
-  const quick = h('div', {}, h('div', { id: 'again', class: 'people', hidden: true }), drinkGrid(), h('button', { class: 'btn ghost', id: 'steal', hidden: true, onclick: stealList }, T('🥷 Voler un verre')));
-  const mix = h('div', { hidden: true }, h('div', { id: 'recipes' }), mixForms());
+  const out = h('div', { id: 'found' }), cats = h('div', { class: 'people cats' });
+  const quick = h('div', { id: 'quick' },
+    h('section', { id: 'again', class: 'sect', hidden: true }),
+    h('section', { class: 'sect' }, h('h2', { class: 'sec' }, T('Les classiques')), drinkGrid()),
+    h('section', { class: 'sect' },
+      h('button', { class: 'btn ghost', id: 'custom', onclick: mixSheet }, T('🍹 Cocktail ou verre sur-mesure')),
+      h('button', { class: 'btn ghost', id: 'steal', hidden: true, onclick: stealList }, T('🥷 Voler un verre'))));
 
   const draw = () => {
     const on = q.value.trim() || cat;
-    fill(seg, [['quick', T('Express')], ['mix', T('Sur-mesure')]].map(([id, t]) =>
-      h('button', { id: 'seg-' + id, 'aria-pressed': String(view === id), onclick: () => { view = id; q.value = ''; cat = null; draw(); } }, t)));
     fill(cats, Object.entries(CATS).map(([id, c]) => h('button', { class: 'chip', 'aria-pressed': String(cat === id), onclick: () => { cat = cat === id ? null : id; draw(); } }, c.icon + ' ' + c.label)));
-    cats.hidden = view === 'quick' && !on && document.activeElement !== q;
-    quick.hidden = !!on || view !== 'quick';
-    mix.hidden = !!on || view !== 'mix';
+    cats.hidden = !on && document.activeElement !== q;
+    quick.hidden = !!on;
     if (!on) return fill(out);
     const rows = search(q.value, { cat });
     const typed = clean(q.value, 50);
@@ -1217,10 +1240,17 @@ function drinkPane() {
   q.addEventListener('focus', () => { cats.hidden = false; });
   draw();
   // Sous les boissons, juste avant le journal.
-  const quickActs = h('div', { class: 'grid acts' },
+  const quickActs = h('section', { class: 'sect' }, h('h2', { class: 'sec' }, T('Autre à noter')), h('div', { class: 'grid acts' },
     [['water', '💧', T('Eau'), waterSheet, true], ['soft', '🥤', T('Soft'), softSheet, true], ['pee', PEE, T('Pipi'), pee, true], ['puke', PUKE, T('Vomi'), puke, true], ['ate', '🍽️', T('Mangé'), foodSheet], ['kiss', '💋', T('Choppe'), kissSheet, true], ['home', '🏠', T('Rentré'), homeSheet, true]].map(([id, e, label, run, n]) =>
-      h('button', { class: 'item eat', id, onclick: run }, h('span', { class: 'emo', 'aria-hidden': 'true' }, e), h('b', {}, label), n && h('span', { class: 'n', id: id + '-n' }, '0'))));
-  return [h('div', { class: 'searchbox' }, icon('search'), q), cats, seg, out, quick, mix, quickActs];
+      h('button', { class: 'item eat', id, onclick: run }, h('span', { class: 'emo', 'aria-hidden': 'true' }, e), h('b', {}, label), n && h('span', { class: 'n', id: id + '-n' }, '0')))));
+  return [h('div', { class: 'searchbox' }, icon('search'), q), cats, out, quick, quickActs];
+}
+
+// Cocktails, boisson libre et recettes : un panneau, plutôt qu'un deuxième onglet.
+function mixSheet() {
+  const s = sheet(T('Cocktail ou verre sur-mesure'), h('div', { id: 'recipes' }), ...mixForms());
+  s.classList.add('tall');
+  recipes();
 }
 
 function pickDrink(k) {
@@ -1844,31 +1874,51 @@ function settingsSheet() {
   const inside = data.members.some(m => m.id === selfId()), linked = selfId() !== store.uid;
   const c = code;
   const leave = () => { prefs.lobbies = prefs.lobbies.filter(l => l.code !== c); savePrefs(); home(); };
-  const d = sheet(T('Réglages'),
-    owner && h('button', { class: 'btn', onclick: () => { d.close(); editSheet(); } }, T('Modifier la soirée')),
-    owner && h('button', { class: 'btn ghost', onclick: () => { d.close(); closed() ? reopen() : closeSheet(code); } }, closed() ? T('Rouvrir la soirée') : T('Clore la soirée')),
-    inside && h('button', { class: 'btn ghost', onclick: () => { d.close(); profileSheet(); } }, T('Mon profil')),
-    !linked && data.members.some(m => !mine().includes(m)) && h('button', { class: 'btn ghost', onclick: () => { d.close(); pickSheet(); } }, T('Reprendre un profil existant')),
-    h('button', { class: 'btn ghost', onclick: () => { d.close(); notifSheet(); } }, T('Notifications')),
-    langButton(), h('button', { class: 'btn ghost', onclick: () => { d.close(); infoSheet(); } }, T('Comment ça marche')),
-    inside && !owner && h('button', { class: 'btn ghost', onclick: () => {
-      d.close();
-      ask(T('Quitter la soirée\u00a0?'), linked ? T`Ce que tu as ajouté depuis ce téléphone sera supprimé. Le profil de ${nameOf(selfId())} reste dans la soirée.` : T('Tes verres, tes messages et les personnes que tu as ajoutées seront supprimés.'), T('Quitter'), () => {
-        // Un profil repris n'est pas à moi seul : je n'emporte que ce téléphone.
-        [store.uid, ...mine().filter(m => m.id !== selfId()).map(m => m.id)].forEach(id => store.removeMember(c, id));
-        leave();
-      });
-    } }, T('Quitter la soirée')),
-    owner && h('button', { class: 'btn danger', onclick: () => {
-      d.close();
-      ask(T('Supprimer la soirée\u00a0?'), T('Verres, messages et photos seront effacés pour tout le monde. C’est définitif. Seul un résumé, avec le classement, restera dans l’historique de chacun.') + (closed() ? '' : T(' Pour tout garder, choisis plutôt « Clore la soirée ».')), T('Supprimer'), async () => {
-        stopWatch?.();
-        stopWatch = null;
-        forget();
-        try { await store.deleteLobby(c); prefs.lobbies = prefs.lobbies.map(l => l.code === c ? { ...l, gone: true } : l); savePrefs(); home(); toast(T('Soirée supprimée.')); }
-        catch (e) { onError(e); enter(c); }
-      });
-    } }, T('Supprimer la soirée')));
+  const quit = () => {
+    d.close();
+    ask(T('Quitter la soirée\u00a0?'), linked ? T`Ce que tu as ajouté depuis ce téléphone sera supprimé. Le profil de ${nameOf(selfId())} reste dans la soirée.` : T('Tes verres, tes messages et les personnes que tu as ajoutées seront supprimés.'), T('Quitter'), () => {
+      // Un profil repris n'est pas à moi seul : je n'emporte que ce téléphone.
+      [store.uid, ...mine().filter(m => m.id !== selfId()).map(m => m.id)].forEach(id => store.removeMember(c, id));
+      leave();
+    });
+  };
+  const wipe = () => {
+    d.close();
+    ask(T('Supprimer la soirée\u00a0?'), T('Verres, messages et photos seront effacés pour tout le monde. C’est définitif. Seul un résumé, avec le classement, restera dans l’historique de chacun.') + (closed() ? '' : T(' Pour tout garder, choisis plutôt « Clore la soirée ».')), T('Supprimer'), async () => {
+      stopWatch?.();
+      stopWatch = null;
+      forget();
+      try { await store.deleteLobby(c); prefs.lobbies = prefs.lobbies.map(l => l.code === c ? { ...l, gone: true } : l); savePrefs(); home(); toast(T('Soirée supprimée.')); }
+      catch (e) { onError(e); enter(c); }
+    });
+  };
+  // Une ligne par réglage : ce que ça fait est écrit sous le titre, plutôt qu'une pile de boutons identiques.
+  const row = (emoji, title, note, run, cls = '') => h('li', {}, h('button', { class: 'item' + cls, onclick: run },
+    h('span', { class: 'emo', 'aria-hidden': 'true' }, emoji),
+    h('span', { class: 'grow' }, h('b', {}, title), h('small', {}, note)), icon('chev')));
+  const group = (title, ...rows) => rows.filter(Boolean).length > 0 && h('section', { class: 'sect' },
+    h('h2', { class: 'sec' }, title), h('ul', { class: 'list' }, rows));
+  const go = run => () => { d.close(); run(); };
+
+  const d = sheet(T('Réglages de la soirée'),
+    group(T('La soirée'),
+      owner && row('✏️', T('Modifier la soirée'), T('Nom, lieu, heure de début, logo'), go(editSheet)),
+      owner && (closed()
+        ? row('🔓', T('Rouvrir la soirée'), T('On peut de nouveau y ajouter des verres'), go(reopen))
+        : row('🏁', T('Clore la soirée'), T('Fige le bilan et le classement. Réversible.'), go(() => closeSheet(code))))),
+    group(T('Moi dans cette soirée'),
+      inside && row('🙂', T('Mon profil'), T('Photo, poids, sexe, niveau : ça affine mes courbes'), go(() => profileSheet())),
+      !linked && data.members.some(m => !mine().includes(m)) && row('🔗', T('Reprendre un profil existant'), T('Si tu étais déjà là sous un autre téléphone'), go(pickSheet))),
+    group(T('L’appli'),
+      row('🔔', T('Notifications'), T('Être prévenu des défis et des messages'), go(notifSheet)),
+      row('🌍', T('Langue'), lang === 'en' ? T('Passer en français') : T('Passer en anglais'), () => setLang(lang === 'en' ? 'fr' : 'en')),
+      row('❓', T('Comment ça marche'), T('L’Équivalent Pinte et le drunkomètre'), go(infoSheet))),
+    (owner || (inside && !owner)) && h('section', { class: 'sect' },
+      h('h2', { class: 'sec' }, T('Attention')),
+      h('ul', { class: 'list' },
+        inside && !owner && row('🚪', T('Quitter la soirée'), T('Tes verres et tes messages sont supprimés'), quit, ' warn'),
+        owner && row('🗑️', T('Supprimer la soirée'), T('Tout est effacé pour tout le monde, définitivement'), wipe, ' warn'))));
+  d.classList.add('tall');
 }
 
 function qrOf(url) {
@@ -1914,7 +1964,17 @@ function infoSheet() {
 
 // ---------- démarrage ----------
 
-const net = () => document.body.classList.toggle('offline', !navigator.onLine && !!store?.live);
+// Bandeau hors connexion : ce qui marche quand même, et ce qui attend d'être envoyé.
+const net = () => {
+  const out = !navigator.onLine && !!store?.live, n = store?.waiting?.() || 0, bar = $('netbar');
+  document.body.classList.toggle('offline', out);
+  if (!bar) return;
+  bar.hidden = !out;
+  if (!out) return;
+  fill(bar, h('b', {}, T('Hors connexion')),
+    h('span', {}, n > 0 ? T`${n} ${many(n) ? T('ajouts attendent') : T('ajout attend')} le réseau. Continue, tout partira au retour.`
+      : T('Note tes verres normalement, tout partira au retour du réseau.')));
+};
 addEventListener('online', net);
 addEventListener('offline', net);
 
@@ -1929,6 +1989,7 @@ async function start() {
       h('p', { class: 'boot' }, h('button', { class: 'btn', onclick: () => location.reload() }, T('Réessayer'))));
     return;
   }
+  store.onWaiting?.(net);
   net();
   navigator.storage?.persist?.().catch(() => {});
   route();

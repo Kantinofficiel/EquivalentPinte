@@ -25,6 +25,11 @@ small{display:block;font-size:14px;font-weight:400}
 .hero h1{font-size:32px;font-weight:800;line-height:1.05;letter-spacing:-.02em}
 .hero p{color:var(--amb);font-weight:600}
 .logo{width:60px;height:60px;border-radius:18px;display:grid;place-items:center;font-size:32px;background:linear-gradient(135deg,var(--amb2),#d97706)}
+.logo-app{width:60px;height:60px;border-radius:18px;display:block;flex:none}
+/* Une section de l'écran des verres : titre puis contenu, jamais collés. */
+.sect{display:grid;gap:10px}
+.sect>.btn+.btn{margin-top:2px}
+#again .tile small{color:var(--mut)}
 
 .bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;padding:calc(8px + env(safe-area-inset-top)) max(10px,calc(50vw - 252px)) 8px;background:var(--bg);border-bottom:1px solid var(--line)}
 .title{display:flex;align-items:center;gap:10px;text-align:left;min-height:48px;padding:0}
@@ -275,11 +280,14 @@ details.card{padding-block:6px}
 #found:empty{display:none}
 #chat-list,.msgs{align-content:start}
 @media(max-width:350px){.tabs button{font-size:12px}#pane-game .tile small{display:none}}
-#again{align-items:center}
-#again .chip{min-height:44px;font-size:15px;padding:0 14px}
-#again>span{flex:none;font-size:15px}
 #pane-game .tile small{color:var(--mut)}
-.offline .tabs::before{content:"Hors ligne : tes ajouts partiront au retour du réseau.";position:absolute;inset:auto 0 100%;background:#5b430f;color:#fde4a8;text-align:center;font-size:14px;padding:5px 12px}
+#netbar{position:sticky;top:0;z-index:30;background:#5b430f;color:#fde4a8;text-align:center;font-size:14px;line-height:1.35;padding:7px 14px;padding-top:max(7px,env(safe-area-inset-top))}
+#netbar b{font-weight:700}
+#netbar b::after{content:" — "}
+#quick{display:grid;gap:16px;align-content:start}
+.item.warn b{color:#fca5a5}
+.item.warn .emo{opacity:.9}
+dialog .sect+.sect{margin-top:4px}
 
 #pane-rank section{display:grid;gap:10px}
 #pane-rank section>.list{margin-top:0}

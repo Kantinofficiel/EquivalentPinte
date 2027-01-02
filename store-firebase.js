@@ -17,12 +17,19 @@ const toUrl = bytes => JPEG + bytes.toBase64();
 const pack = info => Object.fromEntries(Object.entries(info).map(([k, v]) => [k,
   v == null ? deleteField() : k === 'start' || k === 'end' ? Timestamp.fromMillis(v) : k === 'logo' || k === 'pic' ? toBytes(v) : v]));
 
+// Hors réseau, une identité déjà créée revient du téléphone. Seule la toute première ouverture demande du réseau.
 const signIn = app => new Promise((ok, ko) => {
   const auth = getAuth(app);
+  const late = setTimeout(() => ko(new Error(navigator.onLine ? 'unavailable' : 'first-run-offline')), 20000);
+  const end = f => (...a) => { clearTimeout(late); f(...a); };
   const stop = onAuthStateChanged(auth, u => {
-    if (u) { stop(); ok(u.uid); } else signInAnonymously(auth).catch(ko);
-  }, ko);
+    if (u) { stop(); end(ok)(u.uid); } else signInAnonymously(auth).catch(end(ko));
+  }, end(ko));
 });
+
+// Une lecture qui ne peut venir que du serveur : sans réseau, autant le dire tout de suite.
+const off = () => Object.assign(new Error('unavailable'), { code: 'unavailable' });
+const needNet = () => !navigator.onLine;
 
 // onError reçoit les refus qui arrivent après coup (les ajouts partent en arrière-plan).
 // alias : plusieurs profils dans un même navigateur, pour les essais.
@@ -39,7 +46,19 @@ export async function open(config, onError, testUid, alias) {
   const now = () => Timestamp.now();
   // Hors connexion, ces promesses attendent le retour du réseau : on ne les attend jamais.
   // iPhone : au retour d'arrière-plan, le stockage du navigateur peut refuser un envoi. On le refait, il garde son identifiant.
-  const bg = (run, n = 1) => { Promise.resolve().then(run).catch(e => (n < 5 && /unavailable|persist|aborted/i.test(`${e?.code} ${e?.message}`) ? setTimeout(() => bg(run, n + 1), n * 1500) : onError(e))); };
+  // waiting : ce qui est noté mais pas encore arrivé dans la base. Hors réseau, la promesse attend le retour.
+  let waiting = 0, told = () => {};
+  const bg = (run, n = 1) => {
+    waiting++;
+    const done = () => { waiting--; told(waiting); };
+    Promise.resolve().then(run).then(done, e => {
+      done();
+      if (n < 5 && /unavailable|persist|aborted/i.test(`${e?.code} ${e?.message}`)) setTimeout(() => bg(run, n + 1), n * 1500);
+      else onError(e);
+    });
+    told(waiting);
+  };
+  const server = ref => (needNet() ? Promise.reject(off()) : getDocFromServer(ref));
   const inBatches = async refs => {
     for (let i = 0; i < refs.length; i += 400) {
       const b = writeBatch(db);
@@ -57,31 +76,36 @@ export async function open(config, onError, testUid, alias) {
   return {
     live: true,
     uid,
-    async createLobby({ name, ...more }, pseudo) {
+    // Ce qui attend d'être envoyé, et de quoi suivre ce nombre.
+    waiting: () => waiting,
+    onWaiting(cb) { told = cb; },
+    // Créer une soirée marche sans réseau : elle part à l'envoi dès que ça capte.
+    createLobby({ name, ...more }, pseudo) {
       const code = newCode();
-      await setDoc(L(code), { name, owner: uid, at: now() });
-      await setDoc(sub(code, 'members', uid), { name: pseudo, by: uid, at: now() });
       // À part : si les règles publiées sont anciennes, la soirée existe quand même.
       const extra = Object.fromEntries(Object.entries(more).filter(([, v]) => v != null));
+      bg(() => setDoc(L(code), { name, owner: uid, at: now() }));
+      bg(() => setDoc(sub(code, 'members', uid), { name: pseudo, by: uid, at: now() }));
       if (Object.keys(extra).length) bg(() => updateDoc(L(code), pack(extra)));
-      return code;
+      return Promise.resolve(code);
     },
     updateLobby(code, info) { bg(() => updateDoc(L(code), pack(info))); },
     // Fermer (heure de fin) ou rouvrir (null). La promesse signale un refus de la base.
     setEnd(code, end) { return updateDoc(L(code), pack({ end })); },
     // Pour l'accueil : où en est une soirée, sans l'ouvrir.
     async state(code) {
-      const d = await getDocFromServer(L(code));
+      const d = await server(L(code));
       return d.exists() ? { end: d.data().end ? ms(d.data().end) : undefined, own: d.data().owner === uid } : { gone: true };
     },
     // Heure de la dernière chose notée, 0 s'il n'y a rien.
     async lastAt(code) {
+      if (needNet()) throw off();
       // Un « bien rentré » ou un défi du lendemain ne prolonge pas la soirée.
       const one = k => getDocs(query(all(code, k), orderBy('at', 'desc'), limit(k === 'messages' ? 25 : 1))).then(q => rows(q).find(x => !['duel', 'geo', 'home'].includes(x.on))?.at || 0);
       return Math.max(...await Promise.all(['drinks', 'foods', 'messages'].map(one)));
     },
     async joinLobby(code, pseudo) {
-      if (!(await getDocFromServer(L(code))).exists()) throw new Error('not-found');
+      if (!(await server(L(code))).exists()) throw new Error('not-found');
       if (!(await getDocFromServer(sub(code, 'members', uid))).exists())
         await setDoc(sub(code, 'members', uid), { name: pseudo, by: uid, at: now() });
     },
@@ -133,7 +157,7 @@ export async function open(config, onError, testUid, alias) {
     },
     // Qui est déjà là, avant d'entrer.
     async peek(code) {
-      const l = await getDocFromServer(L(code));
+      const l = await server(L(code));
       if (!l.exists()) throw new Error('not-found');
       const members = rows(await getDocs(all(code, 'members'))).map(m => m.pic ? { ...m, pic: toUrl(m.pic) } : m);
       return { closed: !!l.data().end, inside: members.some(m => m.id === uid), members: unite({ members, drinks: [], foods: [], messages: [] }, uid).members };
@@ -149,7 +173,7 @@ export async function open(config, onError, testUid, alias) {
     },
     async link(code, to, name) {
       const ref = sub(code, 'members', uid);
-      if ((await getDocFromServer(ref)).exists()) await updateDoc(ref, { of: to });
+      if ((await server(ref)).exists()) await updateDoc(ref, { of: to });
       else await setDoc(ref, { name, by: uid, at: now(), of: to });
     },
     unlink(code, id) { bg(() => updateDoc(sub(code, 'members', id), { of: deleteField() })); },
@@ -208,12 +232,13 @@ export async function open(config, onError, testUid, alias) {
     },
     deleteMessage(code, id, photo) { bg(() => inBatches(messageRefs(code, { id, photo }))); },
     // La base répond-elle encore ? Sert au retour d'arrière-plan.
-    ping: code => Promise.race([getDocFromServer(L(code)), new Promise((ok, ko) => setTimeout(() => ko(new Error('slow')), 10000))]),
+    ping: code => Promise.race([server(L(code)), new Promise((ok, ko) => setTimeout(() => ko(new Error('slow')), 10000))]),
     async photo(code, id) {
       const d = await getDoc(sub(code, 'photos', id));
       return d.exists() ? URL.createObjectURL(new Blob([d.data().data.toUint8Array()], { type: 'image/jpeg' })) : null;
     },
     async deleteLobby(code) {
+      if (needNet()) throw off();
       let msgs = [];
       try { msgs = rows(await getDocs(all(code, 'messages'))); } catch {}
       await inBatches([
@@ -231,7 +256,7 @@ export async function open(config, onError, testUid, alias) {
 }
 
 // Hors réseau, une écriture attend sans fin : ici on préfère le dire.
-const soon = p => Promise.race([p, new Promise((ok, ko) => setTimeout(() => ko(new Error('unavailable')), 12000))]);
+const soon = p => (navigator.onLine ? Promise.race([p, new Promise((ok, ko) => setTimeout(() => ko(new Error('unavailable')), 12000))]) : Promise.reject(Object.assign(new Error('unavailable'), { code: 'unavailable' })));
 
 // Google rattaché à l'identité anonyme : même identifiant, donc mêmes soirées, mêmes amis.
 function accountOf(db, uid, auth) {
@@ -252,7 +277,7 @@ function accountOf(db, uid, auth) {
     async change() { await soon(waitForPendingWrites(db)); await signInWithCredential(auth, cred); },
     async leave() { await soon(waitForPendingWrites(db)); await signOut(auth); },
     async forget() { await soon(deleteDoc(B)); await unlink(auth.currentUser, GOOGLE); },
-    async load() { const d = await getDocFromServer(B); return d.exists() ? d.data().json : null; },
+    async load() { if (!navigator.onLine) throw Object.assign(new Error('unavailable'), { code: 'unavailable' }); const d = await getDocFromServer(B); return d.exists() ? d.data().json : null; },
     save: json => soon(setDoc(B, { json, at: Timestamp.now() })),
   };
 }
@@ -261,8 +286,8 @@ function socialOf(db, uid) {
   const U = u => doc(db, 'users', u), S = u => doc(db, 'users', u, 'stats', 'all'), A = (to, by) => doc(db, 'users', to, 'asks', by);
   return {
     watch: (cb, fail) => onSnapshot(query(collection(db, 'users', uid, 'asks'), orderBy('at', 'desc'), limit(100)), q => cb(rows(q)), fail),
-    async card(u) { const d = await getDocFromServer(U(u)); return d.exists() ? { name: d.data().name, pic: d.data().pic ? toUrl(d.data().pic) : undefined } : null; },
-    async stats(u) { const d = await getDocFromServer(S(u)); return d.exists() ? d.data().json : null; },
+    async card(u) { if (!navigator.onLine) throw Object.assign(new Error('unavailable'), { code: 'unavailable' }); const d = await getDocFromServer(U(u)); return d.exists() ? { name: d.data().name, pic: d.data().pic ? toUrl(d.data().pic) : undefined } : null; },
+    async stats(u) { if (!navigator.onLine) throw Object.assign(new Error('unavailable'), { code: 'unavailable' }); const d = await getDocFromServer(S(u)); return d.exists() ? d.data().json : null; },
     save({ name, pic }, json) {
       const b = writeBatch(db), at = Timestamp.now();
       b.set(U(uid), { name, at, ...(pic ? { pic: toBytes(pic) } : {}) });
@@ -270,7 +295,7 @@ function socialOf(db, uid) {
       return soon(b.commit());
     },
     ask: (u, name) => soon(setDoc(A(u, uid), { name, at: Timestamp.now() })),
-    async asked(u) { return (await getDocFromServer(A(u, uid))).exists(); },
+    async asked(u) { if (!navigator.onLine) throw Object.assign(new Error('unavailable'), { code: 'unavailable' }); return (await getDocFromServer(A(u, uid))).exists(); },
     drop(u) { const b = writeBatch(db); b.delete(A(u, uid)); b.delete(A(uid, u)); return soon(b.commit()); },
     async wipe(sent) {
       const got = await soon(getDocs(collection(db, 'users', uid, 'asks')));
