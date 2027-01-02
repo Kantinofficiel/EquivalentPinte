@@ -114,6 +114,11 @@ export function socialUI(c) {
     if (denied(e)) { if (!off) { off = true; paint(); } return c.oldRules; }
     return /unavailable|network|offline/.test(String(e?.code || e?.message || e)) ? T('Pas de réseau. Réessaie dès que ça capte.') : T('Ça n’a pas marché. Réessaie.');
   };
+  // Règles pas encore republiées : seules les invitations et « en soirée » s'arrêtent, pas le reste des amis.
+  const soft = e => {
+    console.warn(e);
+    return denied(e) ? c.oldRules : /unavailable|network|offline/.test(String(e?.code || e?.message || e)) ? T('Pas de réseau. Réessaie dès que ça capte.') : T('Ça n’a pas marché. Réessaie.');
+  };
   const paint = () => { book = null; painters = painters.filter(([el]) => el.isConnected); painters.forEach(([, f]) => f()); c.changed(); };
   const live = (el, f) => { painters.push([el, f]); f(); return el; };
 
@@ -222,7 +227,7 @@ export function socialUI(c) {
       for (const x of list) if (joined(x.code) || !alive(x)) api().unInvite(x.id, false).catch(() => {});
       for (const x of fresh) banner(pic(x.id, x), T('Invitation'), T`${x.name} t’invite à ${x.party}.`, () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); c.join(x.code); });
       paint();
-    }, e => { stopInv = null; why(e); if (!denied(e)) setTimeout(hear, 20000); });
+    }, e => { stopInv = null; soft(e); if (!denied(e)) setTimeout(hear, 20000); });
   }
   const alive = x => Date.now() - x.at < LIVE_H;
   const joined = code => c.prefs.lobbies.some(l => l.code === code && !l.gone);
@@ -332,7 +337,7 @@ export function socialUI(c) {
     const todo = once(Object.entries({ ...sent(), ...later() }).map(([id, name]) => ({ id, name })).filter(x => ['out', 'later'].includes(state(x.id))));
     for (const x of todo.slice(0, 15)) await reach(x.id, x.name).catch(e => console.warn(e));
   }
-  const quiet = () => { try { listen(); hear(); } catch (e) { why(e); } return sync().then(beacon).catch(why); };
+  const quiet = () => { try { listen(); hear(); } catch (e) { why(e); } return sync().catch(why).then(() => beacon().catch(soft)); };
   // L'identifiant a changé (navigateur nettoyé) : les demandes faites sous l'ancien sont à refaire.
   function moved() {
     if (me().uid && me().uid !== uid()) {
@@ -477,7 +482,7 @@ export function socialUI(c) {
               me().gave[a.id] = code;
               save();
               toast(T`${a.name} est invité.`);
-            } catch (e) { toast(why(e)); }
+            } catch (e) { toast(soft(e)); }
             draw();
           } }, done ? T('Invité ✓') : T('Inviter'));
           return line(a.id, a, met(a.id) || undefined, b);
@@ -607,7 +612,7 @@ export function socialUI(c) {
     fill(box, h('button', { class: 'btn ghost', onclick: () => c.edit() }, T('Modifier mon pseudo et ma photo')), c.account(),
       on() && h('div', { class: 'card' }, h('h3', {}, T('Quand je suis en soirée')),
         h('p', { class: 'muted' }, seen ? T('Tes amis voient que tu es en soirée et peuvent la rejoindre.') : T('Personne ne voit que tu es en soirée. Tu peux toujours inviter qui tu veux.')),
-        h('button', { class: 'btn ghost', onclick: async () => { me().hideLive = seen; save(); try { await beacon(); } catch (e) { console.warn(e); } paint(); toast(seen ? T('Tes soirées ne sont plus visibles.') : T('Tes amis verront tes soirées en cours.')); } },
+        h('button', { class: 'btn ghost', onclick: async () => { me().hideLive = seen; save(); let bad = null; try { await beacon(); } catch (e) { bad = soft(e); } paint(); toast(bad || (seen ? T('Tes soirées ne sont plus visibles.') : T('Tes amis verront tes soirées en cours.'))); } },
           seen ? T('Ne plus le montrer') : T('Le montrer à mes amis'))),
       h('div', { class: 'card' }, h('h3', {}, T('Qui voit quoi')), h('ul', { class: 'plain' },
         h('li', {}, h('b', {}, T('Les gens de tes soirées')), T(' : ton pseudo et ta photo.')),
